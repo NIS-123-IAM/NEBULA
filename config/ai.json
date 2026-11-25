@@ -1,0 +1,11 @@
+{
+  "provider": "ollama",
+  "base_url": "http://127.0.0.1:11434",
+  "model": "llama3.2:3b",
+  "estimated_size_bytes": 2000000000,
+  "minimum_ram_bytes": 8589934592,
+  "minimum_available_ram_bytes": 4294967296,
+  "disk_reserve_bytes": 1073741824,
+  "expected_digest": null,
+  "timeout_seconds": 60
+}

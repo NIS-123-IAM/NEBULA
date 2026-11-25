@@ -1,0 +1,7 @@
+# Python bytecode and cache directories
+__pycache__/
+*.pyc
+*.pyo
+
+# Personal gameplay saves; keep the directory placeholder tracked
+/saves/*.json

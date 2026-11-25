@@ -12,11 +12,21 @@ discover clues without selecting a predefined mission path.
   objective, routes, and clues.
 - `game/models.py` defines actions, action records, and mutable game state.
 - `game/state.py` creates new state and provides small state mutation helpers.
-- `game/engine.py` separates natural-language action interpretation, world-rule
-  validation, and deterministic story response generation. Every attempt is logged,
-  including actions the current prototype cannot execute.
+- `game/engine.py` keeps deterministic interpretation, AI-proposal validation,
+  state changes, and deterministic story responses in the game layer. Every attempt
+  is logged, including rejected and ambiguous actions.
+- `game/ai/contracts.py` defines provider-neutral requests, interpretations, and the
+  provider interface. The request contains serialized context, never a `GameState`.
+- `game/ai/manager.py` is the provider-independent facade used by the engine.
+- `game/ai/ollama_provider.py` uses Ollama's local chat API to return only a proposed
+  action or a clarification request.
+- `game/ai/model_manager.py` checks resources, streams model-download progress, and
+  confirms Ollama's successful pull and local model digest.
+- `config/ai.json` selects the provider and model tag and sets download size and
+  minimum RAM/storage requirements.
 - `game/state_store.py` reads and writes JSON saves with a schema version.
-- `tests/test_state.py` covers valid and invalid actions and save/load behavior.
+- `tests/` covers deterministic state, provider behavior, model management, AI
+  fallback, and world-rule validation with mocked API responses.
 - `saves/` is the default save location; the save file is generated when you play.
 
 ## Run
@@ -26,6 +36,19 @@ From this folder, start the game with:
 ```sh
 python main.py
 ```
+
+For development, start your existing Ollama application or run `ollama serve`.
+NEBULA checks for the configured model on startup and downloads it through Ollama
+when it is missing. The default is `llama3.2:3b`; edit `config/ai.json` to change
+the model tag or resource thresholds. The model is about 2 GB, and the default
+pre-download checks require 8 GB total RAM, 4 GB currently available RAM, and the
+model size plus a 1 GB disk reserve. Ollama reports download progress and resumes
+an interrupted pull when NEBULA tries the same model again. To pin an exact model
+digest as well as the configured tag, set `expected_digest` in `config/ai.json`.
+
+This development version does not install or update Ollama. If its local API is
+unavailable, the game continues with deterministic commands. Runtime installation
+is reserved for a later distribution feature.
 
 Enter actions such as `look around`, `go to the clinic`, `talk to Sami`, or
 `investigate`. Type `help` for examples and `quit` to save and exit. Basic movement
@@ -38,6 +61,9 @@ Run the tests with:
 python -m unittest discover -v
 ```
 
-The action interpreter and response generator are deterministic in this version.
-Their separate functions leave a clear integration point for future AI-generated
-interpretation or story responses without requiring an AI service now.
+The local model interprets free-form input into a constrained action proposal. The
+Python game engine validates the proposal and applies allowed changes; the model
+cannot execute actions or generate story events. Story responses remain
+deterministic. Compound requests are validated in order against a draft state and
+committed only if every step is allowed. Existing saves and action history remain
+in the normal game-state JSON file; model files are managed by Ollama separately.
