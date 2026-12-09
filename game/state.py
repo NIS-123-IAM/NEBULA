@@ -169,6 +169,8 @@ def character_memory_context(state: GameState, character_id: str, limit: int = 2
             "learned_event_id": memory.event_id,
             "learning_method": memory.learning_method,
             "learned_at": memory.learned_at.isoformat(),
+            # Who originally made the claim, distinct from who passed it on.
+            "source_character_id": knowledge.source_character_id,
             "source_actor_id": memory.source_actor_id,
             "corrects_knowledge_id": knowledge.corrects_knowledge_id,
             "contradicts_knowledge_id": knowledge.contradicts_knowledge_id,
