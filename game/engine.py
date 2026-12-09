@@ -856,7 +856,9 @@ def _record_interpretation(
     validation: Validation,
     response: str,
     state: GameState,
+    draft: GameState | None = None,
 ) -> ActionRecord:
+    """Stage the action record on ``draft`` (or a fresh one) and commit everything together."""
     record = ActionRecord(
         raw_text=raw_text,
         kind=action.kind,
@@ -866,24 +868,23 @@ def _record_interpretation(
         response=response,
         knowledge_id=action.knowledge_id,
     )
-    record_action(state, record)
+    staged = draft if draft is not None else _draft_world_state(state)
+    record_action(staged, record)
+    _commit_world_state(state, staged)
     return record
 
 
 def _apply_interpretation(raw_text: str, action: Action, state: GameState) -> ActionRecord:
     action = _canonicalize_action(action)
     validation = validate_action(action, state)
-    response_state = state
+    draft = _draft_world_state(state)
     if validation.allowed:
-        draft = _draft_world_state(state)
         _apply_validated_action(action, draft)
-        _commit_world_state(state, draft)
-        response_state = draft
-    response = generate_story_response(action, validation, response_state)
+    response = generate_story_response(action, validation, draft)
     record_text = raw_text
     if action.raw_text != raw_text:
         record_text = action.raw_text
-    return _record_interpretation(record_text, action, validation, response, state)
+    return _record_interpretation(record_text, action, validation, response, state, draft)
 
 
 def _apply_sequence(raw_text: str, proposed_actions: tuple, state: GameState) -> ActionRecord:
@@ -903,28 +904,19 @@ def _apply_sequence(raw_text: str, proposed_actions: tuple, state: GameState) ->
         _apply_validated_action(action, draft)
         responses.append(generate_story_response(action, validation, draft))
 
-    _commit_world_state(state, draft)
     sequence_action = Action(raw_text, "sequence")
     validation = Validation(True, "Every proposed step passed world-rule validation.")
     return _record_interpretation(
-        raw_text, sequence_action, validation, "\n".join(responses), state
+        raw_text, sequence_action, validation, "\n".join(responses), state, draft
     )
 
 
 def _draft_world_state(state: GameState) -> GameState:
-    return GameState(
-        player_location=state.player_location,
-        discovered_clues=list(state.discovered_clues),
-        completed_events=list(state.completed_events),
-        _event_history=state.event_history.copy(),
-        player_knowledge_ids=list(state.player_knowledge_ids),
-        _knowledge_base=state._knowledge_base.copy(),
-        _character_memories=state.character_memories.copy(),
-    )
+    return state._draft()
 
 
 def _commit_world_state(state: GameState, draft: GameState) -> None:
-    """Commit a fully validated draft while preserving attempted-action history."""
+    """Commit a fully staged draft: world, events, knowledge, memories and history."""
     state._commit_world_from(draft)
 
 

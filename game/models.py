@@ -271,10 +271,28 @@ class GameState:
     def player_knows(self, knowledge_id: str) -> bool:
         return knowledge_id in self.player_knowledge_ids
 
+    def _draft(self) -> "GameState":
+        """Copy every field, including the action history, for one transaction."""
+        return GameState(
+            player_location=self.player_location,
+            discovered_clues=list(self.discovered_clues),
+            completed_events=list(self.completed_events),
+            action_history=list(self.action_history),
+            _event_history=self._event_history.copy(),
+            player_knowledge_ids=list(self.player_knowledge_ids),
+            _knowledge_base=self._knowledge_base.copy(),
+            _character_memories=self._character_memories.copy(),
+        )
+
     def _commit_world_from(self, draft: "GameState") -> None:
-        """Replace world fields from a validated draft inside the game engine."""
+        """Replace every field from a fully staged draft, all at once.
+
+        World changes, knowledge, memories, events and the action record are
+        staged on the same draft, so they commit together or not at all.
+        """
         if not isinstance(draft, GameState):
             raise TypeError("World state can only be committed from another GameState.")
+        self.action_history = draft.action_history
         self.player_location = draft.player_location
         self.discovered_clues = draft.discovered_clues
         self.completed_events = draft.completed_events

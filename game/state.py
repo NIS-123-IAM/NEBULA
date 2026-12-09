@@ -33,15 +33,7 @@ def complete_event(
 ) -> None:
     if event_id in state.completed_events:
         return
-    draft = GameState(
-        player_location=state.player_location,
-        discovered_clues=list(state.discovered_clues),
-        completed_events=list(state.completed_events),
-        _event_history=state.event_history.copy(),
-        player_knowledge_ids=list(state.player_knowledge_ids),
-        _knowledge_base=state._knowledge_base.copy(),
-        _character_memories=state.character_memories.copy(),
-    )
+    draft = state._draft()
     event = create_event(
         draft,
         event_type="event_completed",
