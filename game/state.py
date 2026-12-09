@@ -112,8 +112,8 @@ def create_knowledge_item(
         corrects_knowledge_id=corrects_knowledge_id,
         contradicts_knowledge_id=contradicts_knowledge_id,
     )
-    event_ids = {event.event_id for event in state.event_history.snapshot()}
-    state._knowledge_base.append(item, event_ids)
+    events = {event.event_id: event for event in state.event_history.snapshot()}
+    state._knowledge_base.append(item, events)
     return item
 
 

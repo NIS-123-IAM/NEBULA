@@ -5,7 +5,9 @@ from datetime import datetime, timezone
 from typing import Any, Literal, Mapping
 from uuid import uuid4
 
-from game.content import CHARACTERS
+from game.content import CHARACTERS, LOCATIONS
+
+CLUE_IDS = frozenset(location["clue_id"] for location in LOCATIONS.values())
 
 LearningMethod = Literal["witnessed", "participated", "informed", "independently_discovered"]
 KnowledgeKind = Literal["fact", "claim"]
@@ -66,6 +68,35 @@ class KnowledgeItem:
         return cls(**data)
 
 
+_NON_KNOWLEDGE_EVENTS = frozenset({"player_moved", "information_shared"})
+
+
+def check_knowledge_source(item: KnowledgeItem, event) -> None:
+    """Require the source event to be one that can produce this knowledge item.
+
+    ``event`` is the GameEvent named by ``item.event_id``, or None.
+    """
+    if event is None or event.event_id != item.event_id:
+        raise ValueError(f"Unknown source event: {item.event_id}")
+    event_type = event.event_type
+    if event_type in _NON_KNOWLEDGE_EVENTS:
+        raise ValueError(f"A {event_type} event cannot be the source of knowledge.")
+    if event_type == "clue_discovered" and (
+        item.kind != "fact" or item.label != event.details.get("clue_id")
+    ):
+        raise ValueError("A clue discovery event supports only the fact for that clue.")
+    if item.label in CLUE_IDS and (
+        event_type != "clue_discovered" or event.details.get("clue_id") != item.label
+    ):
+        raise ValueError(f"Clue {item.label} must come from its discovery event.")
+    if event_type == "character_conversation" and (
+        item.kind != "claim" or item.source_character_id not in event.character_ids
+    ):
+        raise ValueError("A conversation supports only a claim by a character who took part.")
+    if item.corrects_knowledge_id is not None and event_type != "information_corrected":
+        raise ValueError("A correction must come from an information_corrected event.")
+
+
 class KnowledgeBase:
     """Append-only registry of event-backed, individually shareable knowledge."""
 
@@ -83,17 +114,18 @@ class KnowledgeBase:
     def for_event(self, event_id: str) -> tuple[KnowledgeItem, ...]:
         return tuple(item for item in self._items if item.event_id == event_id)
 
-    def append(self, item: KnowledgeItem, event_ids: set[str] | None = None) -> None:
+    def append(self, item: KnowledgeItem, events: Mapping[str, Any] | None = None) -> None:
         if not isinstance(item, KnowledgeItem):
             raise TypeError("Only validated KnowledgeItem records can be appended.")
         if any(existing.knowledge_id == item.knowledge_id for existing in self._items):
             raise ValueError(f"Duplicate knowledge ID: {item.knowledge_id}")
-        self.validate_item(item, event_ids)
+        self.validate_item(item, events)
         self._items = (*self._items, item)
 
-    def validate_item(self, item: KnowledgeItem, event_ids: set[str] | None = None) -> None:
-        if event_ids is not None and item.event_id not in event_ids:
-            raise ValueError(f"Unknown source event: {item.event_id}")
+    def validate_item(self, item: KnowledgeItem, events: Mapping[str, Any] | None = None) -> None:
+        """Check related links and, given the event records, that the source event supports the item."""
+        if events is not None:
+            check_knowledge_source(item, events.get(item.event_id))
         for related_id in (item.corrects_knowledge_id, item.contradicts_knowledge_id):
             if related_id is not None and self.get(related_id) is None:
                 raise ValueError(f"Unknown related knowledge item: {related_id}")

@@ -321,7 +321,7 @@ class GameState:
             [KnowledgeItem.from_dict(item) for item in data.get("knowledge_items", [])]
         )
         for item in knowledge_base.snapshot():
-            knowledge_base.validate_item(item, set(events_by_id))
+            knowledge_base.validate_item(item, events_by_id)
         state = cls(
             player_location=data["player_location"],
             discovered_clues=list(data.get("discovered_clues", [])),
