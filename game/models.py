@@ -297,6 +297,13 @@ class GameState:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "GameState":
+        event_history = EventHistory.from_list(data.get("event_history", []))
+        events_by_id = {event.event_id: event for event in event_history.snapshot()}
+        knowledge_base = KnowledgeBase(
+            [KnowledgeItem.from_dict(item) for item in data.get("knowledge_items", [])]
+        )
+        for item in knowledge_base.snapshot():
+            knowledge_base.validate_item(item, set(events_by_id))
         state = cls(
             player_location=data["player_location"],
             discovered_clues=list(data.get("discovered_clues", [])),
@@ -305,45 +312,18 @@ class GameState:
                 ActionRecord.from_dict(record)
                 for record in data.get("action_history", [])
             ],
-            _event_history=EventHistory.from_list(data.get("event_history", [])),
+            _event_history=event_history,
             player_knowledge_ids=list(data.get("player_knowledge_ids", [])),
-            _knowledge_base=KnowledgeBase(
-                [KnowledgeItem.from_dict(item) for item in data.get("knowledge_items", [])]
-            ),
+            _knowledge_base=knowledge_base,
+            # Every saved memory passes the same provenance check as a new one.
             _character_memories=CharacterMemoryStore.from_dict(
-                data.get("character_memories", {})
+                data.get("character_memories", {}),
+                knowledge=knowledge_base,
+                events=events_by_id,
             ),
         )
-        events_by_id = {event.event_id: event for event in state.event_history.snapshot()}
-        event_ids = set(events_by_id)
-        for item in state._knowledge_base.snapshot():
-            state._knowledge_base.validate_item(item, event_ids)
         if len(set(state.player_knowledge_ids)) != len(state.player_knowledge_ids):
             raise ValueError("Player knowledge IDs cannot contain duplicates.")
         if any(state._knowledge_base.get(item_id) is None for item_id in state.player_knowledge_ids):
             raise ValueError("Player knowledge references an unknown knowledge item.")
-        for character_id in state._character_memories.to_dict():
-            for memory in state._character_memories.for_character(character_id):
-                if memory.event_id not in event_ids:
-                    raise ValueError(f"Unknown memory learning event: {memory.event_id}")
-                knowledge = state._knowledge_base.get(memory.knowledge_id)
-                if knowledge is None or knowledge.event_id != memory.source_event_id:
-                    raise ValueError("Memory does not reference its knowledge source event.")
-                learned_event = events_by_id[memory.event_id]
-                if memory.learning_method == "witnessed" and character_id not in learned_event.witness_ids:
-                    raise ValueError("Witnessed memory has no matching event witness.")
-                if memory.learning_method == "participated" and character_id not in learned_event.character_ids:
-                    raise ValueError("Participated memory has no matching event participant.")
-                if memory.learning_method == "informed" and (
-                    learned_event.event_type != "information_shared"
-                    or character_id not in learned_event.knowledge_recipients
-                    or learned_event.details.get("knowledge_id") != memory.knowledge_id
-                    or learned_event.details.get("speaker_id") != memory.source_actor_id
-                ):
-                    raise ValueError("Informed memory has no matching information-sharing event.")
-                if memory.learning_method == "independently_discovered" and (
-                    learned_event.event_type != "clue_discovered"
-                    or learned_event.details.get("discoverer_id") != character_id
-                ):
-                    raise ValueError("Independent memory has no matching discovery event.")
         return state

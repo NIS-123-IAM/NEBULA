@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal, Mapping
 from uuid import uuid4
 
 from game.content import CHARACTERS
@@ -181,21 +181,48 @@ class CharacterMemory:
         return cls(**values)
 
 
-class CharacterMemoryStore:
-    """Append-only ledgers with isolated, immutable snapshots per character."""
+def check_memory_provenance(memory: "CharacterMemory", item: KnowledgeItem | None, event) -> None:
+    """Require the actual event record to show how the character learned the item.
 
-    def __init__(self, ledgers: dict[str, tuple[CharacterMemory, ...] | list[CharacterMemory]] | None = None):
-        ledgers = ledgers or {}
-        if set(ledgers) - CHARACTERS.keys():
-            raise ValueError("Character memory store contains an unknown character.")
+    ``event`` is the GameEvent the memory says it was learned at, or None.
+    """
+    if item is None or item.event_id != memory.source_event_id:
+        raise ValueError("Memory does not reference its knowledge source event.")
+    if event is None or event.event_id != memory.event_id:
+        raise ValueError(f"Unknown memory learning event: {memory.event_id}")
+    character_id = memory.character_id
+    if memory.learning_method != "informed" and memory.event_id != item.event_id:
+        # Witnessing, taking part or discovering teaches only what that event produced.
+        raise ValueError("Memory learning event is not the knowledge item's source event.")
+    if memory.learning_method == "witnessed" and character_id not in event.witness_ids:
+        raise ValueError("Witnessed memory requires the character to be an explicit witness.")
+    if memory.learning_method == "participated" and character_id not in event.character_ids:
+        raise ValueError("Participated memory requires the character to be an explicit participant.")
+    if memory.learning_method == "informed" and (
+        event.event_type != "information_shared"
+        or character_id not in event.knowledge_recipients
+        or event.details.get("knowledge_id") != memory.knowledge_id
+        or event.details.get("speaker_id") != memory.source_actor_id
+    ):
+        raise ValueError("Informed memory requires a matching information-sharing event.")
+    if memory.learning_method == "independently_discovered" and (
+        event.event_type != "clue_discovered"
+        or event.details.get("discoverer_id") != character_id
+    ):
+        raise ValueError("Independent discovery requires a matching discovery event.")
+
+
+class CharacterMemoryStore:
+    """Append-only ledgers with isolated, immutable snapshots per character.
+
+    Every public way to add a memory checks its provenance against the actual
+    event record: append() for new memories and from_dict() for saved ones.
+    """
+
+    def __init__(self) -> None:
         self._ledgers: dict[str, tuple[CharacterMemory, ...]] = {
             character_id: () for character_id in CHARACTERS
         }
-        for character_id, memories in ledgers.items():
-            for memory in memories:
-                if memory.character_id != character_id:
-                    raise ValueError("Memory is stored under the wrong character ledger.")
-                self._append_structural(memory)
 
     def for_character(self, character_id: str) -> tuple[CharacterMemory, ...]:
         if character_id not in CHARACTERS:
@@ -217,17 +244,21 @@ class CharacterMemoryStore:
         memory: CharacterMemory,
         *,
         knowledge: KnowledgeBase,
-        event_ids: set[str],
+        events: Mapping[str, Any],
     ) -> None:
-        item = knowledge.get(memory.knowledge_id)
-        if item is None or item.event_id != memory.source_event_id:
-            raise ValueError("Memory does not reference its knowledge source event.")
-        if memory.event_id not in event_ids:
-            raise ValueError(f"Unknown memory learning event: {memory.event_id}")
+        """Add one memory after checking it against its knowledge item and event record."""
+        if not isinstance(memory, CharacterMemory):
+            raise TypeError("Only validated CharacterMemory records can be appended.")
+        check_memory_provenance(
+            memory, knowledge.get(memory.knowledge_id), events.get(memory.event_id)
+        )
         self._append_structural(memory)
 
     def copy(self) -> "CharacterMemoryStore":
-        return CharacterMemoryStore(self._ledgers)
+        # The ledgers were checked when appended; a copy shares the immutable records.
+        duplicate = CharacterMemoryStore()
+        duplicate._ledgers = dict(self._ledgers)
+        return duplicate
 
     def to_dict(self) -> dict[str, list[dict]]:
         return {
@@ -236,8 +267,21 @@ class CharacterMemoryStore:
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> "CharacterMemoryStore":
-        return cls({
-            character_id: [CharacterMemory.from_dict(item) for item in memories]
-            for character_id, memories in data.items()
-        })
+    def from_dict(
+        cls,
+        data: dict,
+        *,
+        knowledge: KnowledgeBase,
+        events: Mapping[str, Any],
+    ) -> "CharacterMemoryStore":
+        """Rebuild saved ledgers, checking every memory like a new append."""
+        if set(data) - CHARACTERS.keys():
+            raise ValueError("Character memory store contains an unknown character.")
+        store = cls()
+        for character_id, memories in data.items():
+            for record in memories:
+                memory = CharacterMemory.from_dict(record)
+                if memory.character_id != character_id:
+                    raise ValueError("Memory is stored under the wrong character ledger.")
+                store.append(memory, knowledge=knowledge, events=events)
+        return store

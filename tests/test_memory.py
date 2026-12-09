@@ -155,7 +155,7 @@ class CharacterKnowledgeTests(unittest.TestCase):
             state.character_memories.append(
                 duplicate,
                 knowledge=state._knowledge_base,
-                event_ids={event.event_id for event in state.event_history.snapshot()},
+                events={event.event_id: event for event in state.event_history.snapshot()},
             )
 
     def test_corrections_are_appended_and_context_marks_the_relation(self) -> None:

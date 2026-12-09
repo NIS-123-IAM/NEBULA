@@ -145,24 +145,7 @@ def learn_character(
     if item is None:
         raise ValueError(f"Unknown knowledge item: {knowledge_id}")
     events = {event.event_id: event for event in state.event_history.snapshot()}
-    event = events.get(event_id)
-    if event is None:
-        raise ValueError(f"Unknown memory learning event: {event_id}")
-    if learning_method == "witnessed" and character_id not in event.witness_ids:
-        raise ValueError("Witnessed memory requires the character to be an explicit witness.")
-    if learning_method == "participated" and character_id not in event.character_ids:
-        raise ValueError("Participated memory requires the character to be an explicit participant.")
-    if learning_method == "informed":
-        if (
-            event.event_type != "information_shared"
-            or character_id not in event.knowledge_recipients
-            or event.details.get("knowledge_id") != knowledge_id
-            or event.details.get("speaker_id") != source_actor_id
-        ):
-            raise ValueError("Informed memory requires a matching information-sharing event.")
-    if learning_method == "independently_discovered":
-        if event.event_type != "clue_discovered" or event.details.get("discoverer_id") != character_id:
-            raise ValueError("Independent discovery requires a matching discovery event.")
+    # Provenance is checked by CharacterMemoryStore.append against the event record.
     memory = CharacterMemory.create(
         character_id=character_id,
         knowledge_id=knowledge_id,
@@ -171,9 +154,7 @@ def learn_character(
         learning_method=learning_method,
         source_actor_id=source_actor_id,
     )
-    state._character_memories.append(
-        memory, knowledge=state._knowledge_base, event_ids=set(events)
-    )
+    state._character_memories.append(memory, knowledge=state._knowledge_base, events=events)
     return memory
 
 
