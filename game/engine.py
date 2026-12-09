@@ -574,11 +574,10 @@ def _ai_request(raw_text: str, state: GameState, clarification: str | None = Non
         ],
     }
     mentioned_characters = _mentioned_ids(raw_text, CHARACTERS)
+    normalized_text = _normalize(raw_text)
     character_interaction = bool(
-        re.search(
-            r"\b(?:talk|speak|ask|question|interview|tell|inform|share|explain|conversation)\b",
-            _normalize(raw_text),
-        )
+        re.search(r"\b(?:talk|speak|ask|question|interview|conversation)\b", normalized_text)
+        or re.search(_SHARE_PATTERN, normalized_text)
     )
     if character_interaction and len(mentioned_characters) == 1:
         character_id = next(iter(mentioned_characters))
@@ -611,8 +610,70 @@ _ACTION_WORDS = (
     r"examin(?:e|es|ed|ing)|inspect(?:s|ed|ing)?|talk(?:s|ed|ing)?|"
     r"speak(?:s|ing|spoke|spoken)|ask(?:s|ed|ing)?|question(?:s|ed|ing)?|"
     r"interview(?:s|ed|ing)?|look(?:s|ed|ing)?|tell(?:s|ing|told)?|"
-    r"inform(?:s|ed|ing)?|share(?:s|d|ing)?|explain(?:s|ed|ing)?"
+    r"inform(?:s|ed|ing)?|share(?:s|d|ing)?|explain(?:s|ed|ing)?|"
+    r"show(?:s|ed|ing|n)?|let(?:s|ting)?"
 )
+# An explicit request to pass information to a character.
+_SHARE_PATTERN = (
+    r"\b(?:tell|inform|share|explain|show)\b"
+    r"|\blet\s+[a-z0-9]+(?:\s+[a-z0-9]+)?\s+know\b"
+)
+_QUESTION_START = re.compile(
+    r"^(?:what|whats|does|do|did|is|are|was|were|should|could|would|can|will|may|"
+    r"might|shall|if|whether|how|why|when|who|where|which|suppose|supposing|maybe|perhaps)\b"
+)
+_HYPOTHETICAL = re.compile(
+    r"\b(?:what\s+if|if\s+(?:i|we)|(?:should|could|would|might|can|shall)\s+(?:i|we)|"
+    r"suppose|supposing|imagine|wonder|whether|maybe|perhaps|in\s+case)\b"
+)
+
+
+def _is_affirmative_share(raw_text: str) -> bool:
+    """True only for a clear instruction to share, such as "tell Mara about the notice".
+
+    Questions, hypotheticals and negations never share information.
+    """
+    if "?" in raw_text or _has_negated_action_intent(raw_text):
+        return False
+    text = _normalize(raw_text)
+    if _QUESTION_START.search(text) or _HYPOTHETICAL.search(text):
+        return False
+    return bool(re.search(_SHARE_PATTERN, text))
+
+
+# Broad verb lists that say whether the player's text asked for a kind of action
+# at all. They decide only whether an AI proposal may include that kind; every
+# proposal is still validated against world rules.
+_REQUESTED_KIND_PATTERNS = (
+    ("move", r"\b(?:enter|visit|go|going|went|move|head|travel|walk|sneak|return|run|"
+             r"proceed|wander|stroll|hurry|rush|climb|cross|"
+             r"make\s+(?:your|my|our)\s+way|get\s+(?:into|inside|to)|take\s+me|bring\s+me)\b"),
+    ("talk", r"\b(?:talk|speak|ask|question|interview|chat|greet|conversation)\b"),
+    ("look", r"\b(?:look|where\s+am\s+i|status|surroundings)\b"),
+    ("investigate", r"\b(?:investigate|search|examine|inspect|check|explore|look\s+for)\b"),
+    ("inform", _SHARE_PATTERN),
+)
+
+
+def _requested_kinds(raw_text: str) -> set[str]:
+    text = _normalize(raw_text)
+    return {kind for kind, pattern in _REQUESTED_KIND_PATTERNS if re.search(pattern, text)}
+
+
+def _unrequested_proposal_reason(raw_text: str, proposals: tuple[ActionProposal, ...]) -> str | None:
+    """Explain why AI proposals go beyond what the player asked for, if they do."""
+    if any(proposal.kind == "inform" for proposal in proposals) and not _is_affirmative_share(raw_text):
+        return (
+            "Nothing was shared. Information is shared only on a clear request, "
+            "such as 'tell Mara about the notice'."
+        )
+    requested = _requested_kinds(raw_text)
+    if requested and any(proposal.kind not in requested for proposal in proposals):
+        return (
+            "That interpretation included an action you didn't ask for, so nothing was done. "
+            "Please rephrase what you want to do."
+        )
+    return None
 _NEGATION = re.compile(
     r"\b(?:do\s+not(?!\s+mind\b)|don['’]?t(?!\s+mind\b)|"
     r"does\s+not(?!\s+mind\b)|doesn['’]?t(?!\s+mind\b)|did\s+not|didn['’]?t|"
@@ -662,7 +723,7 @@ def _action_intent_kinds(raw_text: str) -> tuple[str, ...]:
     ]
     intents.extend(
         (match.start(), "inform")
-        for match in re.finditer(r"\b(?:tell|inform|share|explain)\b", text)
+        for match in re.finditer(_SHARE_PATTERN, text)
     )
     return tuple(kind for _, kind in sorted(intents))
 
@@ -695,7 +756,7 @@ def _has_unresolved_known_target(raw_text: str) -> bool:
             and len(_mentioned_ids(clause, CHARACTERS)) > 1
         )
         or (
-            bool(re.search(r"\b(?:tell|inform|share|explain)\b", clause))
+            bool(re.search(_SHARE_PATTERN, clause))
             and len(_mentioned_ids(clause, CHARACTERS)) > 1
         )
         for clause in clauses
@@ -748,7 +809,7 @@ def _natural_language_fallback(raw_text: str) -> tuple[ActionProposal, ...]:
 def _information_fallback(raw_text: str, state: GameState) -> tuple[ActionProposal, ...]:
     """Resolve an explicit tell/share request only when recipient and item are unique."""
     normalized = _normalize(raw_text)
-    if not re.search(r"\b(?:tell|inform|share|explain)\b", normalized):
+    if not _is_affirmative_share(raw_text):
         return ()
     if any(kind != "inform" for kind in _action_intent_kinds(raw_text)):
         return ()
@@ -903,9 +964,7 @@ def process_action(
         return _apply_proposals(raw_text, information_fallback, state)
 
     action = interpret_action(raw_text)
-    information_intent = bool(
-        re.search(r"\b(?:tell|inform|share|explain)\b", _normalize(raw_text))
-    )
+    information_intent = bool(re.search(_SHARE_PATTERN, _normalize(raw_text)))
     if action.kind != "unknown" and (
         len(_action_intent_kinds(raw_text)) > 1 or information_intent
     ):
@@ -922,6 +981,13 @@ def process_action(
             result = None
 
     fallback = _natural_language_fallback(raw_text)
+    if result is not None and any(p.kind == "inform" for p in result.actions) and not _is_affirmative_share(raw_text):
+        # Whatever status the model reports, a share it read into a question,
+        # hypothetical or negation is refused plainly rather than echoed back.
+        reason = _unrequested_proposal_reason(raw_text, result.actions)
+        return _record_interpretation(
+            raw_text, Action(raw_text, "inform"), Validation(False, reason), reason, state
+        )
     if result is None:
         if fallback:
             return _apply_proposals(raw_text, fallback, state)
@@ -952,6 +1018,14 @@ def process_action(
 
     if result.status == "action":
         proposals = result.actions or (ActionProposal(result.kind, result.target),)
+        unrequested = _unrequested_proposal_reason(raw_text, proposals)
+        if unrequested is not None:
+            # Python, not the model, decides what the player asked for. This is a
+            # plain rejection, not a clarification, so it cannot start a loop.
+            kind = "inform" if any(p.kind == "inform" for p in proposals) else "unknown"
+            return _record_interpretation(
+                raw_text, Action(raw_text, kind), Validation(False, unrequested), unrequested, state
+            )
         if result.question.strip():
             if fallback and proposals == fallback:
                 return _apply_proposals(raw_text, fallback, state)
