@@ -52,9 +52,12 @@ def main() -> None:
         try:
             state = load_game(SAVE_PATH)
             print("Loaded your saved game.")
-        except (ValueError, KeyError, TypeError):
-            state = new_game_state()
-            print("The save could not be read; starting a new game.")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            # Never start over on top of an unreadable save: that would overwrite it.
+            print(f"Your save could not be loaded: {exc}")
+            print(f"It has not been changed: {SAVE_PATH}")
+            print("Move or repair that file, then start NEBULA again.")
+            raise SystemExit(1)
     else:
         state = new_game_state()
 

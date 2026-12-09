@@ -37,23 +37,61 @@ def save_game(state: GameState, path: str | Path) -> None:
             os.unlink(temp_path)
 
 
+# Every field a schema 3 save must contain, with its JSON type.
+V3_REQUIRED_FIELDS: dict[str, type] = {
+    "player_location": str,
+    "discovered_clues": list,
+    "completed_events": list,
+    "action_history": list,
+    "event_history": list,
+    "knowledge_items": list,
+    "player_knowledge_ids": list,
+    "character_memories": dict,
+}
+# Fields introduced by schema 3; older saves never legitimately contain them.
+V3_ONLY_FIELDS = ("knowledge_items", "player_knowledge_ids", "character_memories")
+
+
+def _check_v3_fields(state_data: dict[str, Any]) -> None:
+    missing = [name for name in V3_REQUIRED_FIELDS if name not in state_data]
+    if missing:
+        raise ValueError(
+            f"Schema {SCHEMA_VERSION} save is missing required field(s): {', '.join(missing)}."
+        )
+    wrong = [
+        f"{name} (expected {expected.__name__})"
+        for name, expected in V3_REQUIRED_FIELDS.items()
+        if not isinstance(state_data[name], expected)
+    ]
+    if wrong:
+        raise ValueError(f"Schema {SCHEMA_VERSION} save has fields of the wrong type: {', '.join(wrong)}.")
+
+
 def load_game(path: str | Path) -> GameState:
+    """Read a save and migrate it in memory only; the file itself is never written."""
     payload: dict[str, Any] = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("Save file must contain a JSON object.")
     version = payload.get("schema_version")
     if type(version) is not int or version not in (1, 2, SCHEMA_VERSION):
         raise ValueError(
             f"Unsupported save schema version {version!r}; expected 1, 2, or {SCHEMA_VERSION}."
         )
-    if "state" not in payload:
+    if not isinstance(payload.get("state"), dict):
         raise ValueError("Save file is missing its state object.")
     state_data = dict(payload["state"])
+    if version == SCHEMA_VERSION:
+        _check_v3_fields(state_data)
+        return GameState.from_dict(state_data)
+
+    # Migrate only in memory. The original save is not rewritten by loading it.
     if version == 1:
-        # Migrate only in memory. The original save is not rewritten by loading it.
         state_data.setdefault("event_history", [])
-    if version < 3:
-        # Older saves cannot establish what each character personally knew.
-        # Preserve prior progress and start character ledgers empty.
-        state_data.setdefault("knowledge_items", [])
-        state_data.setdefault("player_knowledge_ids", [])
-        state_data.setdefault("character_memories", {})
+    # Older saves cannot establish what each character personally knew, and any
+    # v3-only fields in them are not trusted: start knowledge and ledgers empty.
+    for name in V3_ONLY_FIELDS:
+        state_data.pop(name, None)
+    state_data["knowledge_items"] = []
+    state_data["player_knowledge_ids"] = []
+    state_data["character_memories"] = {}
     return GameState.from_dict(state_data)
