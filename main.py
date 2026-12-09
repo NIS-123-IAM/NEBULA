@@ -6,7 +6,7 @@ from game.ai.manager import AIManager
 from game.ai.model_manager import ModelConfig, ModelManagementError, OllamaModelManager
 from game.ai.ollama_provider import OllamaProvider
 from game.content import CHARACTERS, LOCATIONS, OBJECTIVE, OPENING
-from game.engine import process_action
+from game.session import HELP_TEXT, InputSession
 from game.state import new_game_state
 from game.state_store import load_game, save_game
 
@@ -15,8 +15,7 @@ AI_CONFIG_PATH = Path(__file__).parent / "config" / "ai.json"
 
 
 def show_help() -> None:
-    print("Try natural language actions such as 'look around', 'go to the clinic',")
-    print("'talk to Mara', or 'investigate'. Type 'help' or 'quit'.")
+    print(HELP_TEXT)
     print("If asked to clarify an action, answer with the missing place or person, or type 'cancel'.")
 
 
@@ -68,40 +67,22 @@ def main() -> None:
     print("Locations:", ", ".join(location["name"] for location in LOCATIONS.values()))
     print("Characters:", ", ".join(person["name"] for person in CHARACTERS.values()))
     show_help()
-    ai_manager = setup_ai()
-    pending_action: str | None = None
+    session = InputSession(state, setup_ai())
 
     while True:
         try:
-            raw_text = input("\n> ").strip()
+            raw_text = input("\n> ")
         except (EOFError, KeyboardInterrupt):
             raw_text = "quit"
-        if raw_text.lower() in ("quit", "exit"):
+        output = session.handle(raw_text)
+        if output.quit:
             save_game(state, SAVE_PATH)
             print("Game saved. See you in Lumen.")
             return
-        if raw_text.lower() == "help":
-            show_help()
-            continue
-
-        if pending_action is not None and raw_text.lower() in ("cancel", "never mind"):
-            print("Clarification cancelled; no world state was changed.")
-            pending_action = None
-            continue
-
-        if pending_action is not None:
-            record = process_action(pending_action, state, ai_manager, clarification=raw_text)
-        else:
-            record = process_action(raw_text, state, ai_manager)
-        print(record.response)
-        save_game(state, SAVE_PATH)
-        if record.kind == "clarification":
-            if pending_action is None:
-                pending_action = raw_text
-            else:
-                pending_action = f"{pending_action} [clarification: {raw_text}]"
-        else:
-            pending_action = None
+        if output.text is not None:
+            print(output.text)
+        if output.save:
+            save_game(state, SAVE_PATH)
 
 
 if __name__ == "__main__":

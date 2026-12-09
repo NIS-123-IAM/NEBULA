@@ -82,6 +82,128 @@ def _canonicalize_interpretation(result: Interpretation) -> Interpretation:
     return Interpretation(result.status, result.kind, target, result.question, actions)
 
 
+def _no_route_reason(origin: str, target: str) -> str:
+    """Explain a missing direct route and list the places reachable from here."""
+    reachable = ", ".join(LOCATIONS[place]["name"] for place in LOCATIONS[origin]["connections"])
+    message = (
+        f"There is no direct route to {LOCATIONS[target]['name']} "
+        f"from {LOCATIONS[origin]['name']}."
+    )
+    if reachable:
+        return f"{message} From here you can go to: {reachable}."
+    return f"{message} There are no routes out of here."
+
+
+def shortest_route(origin: str, target: str) -> tuple[str, ...] | None:
+    """Return the locations to travel through after origin, ending at target.
+
+    A breadth-first search over the connections in game/content.py; returns an
+    empty tuple when origin is target and None when no route exists.
+    """
+    if origin not in LOCATIONS or target not in LOCATIONS:
+        return None
+    previous: dict[str, str | None] = {origin: None}
+    queue = [origin]
+    while queue:
+        current = queue.pop(0)
+        if current == target:
+            break
+        for neighbour in LOCATIONS[current]["connections"]:
+            if neighbour not in previous:
+                previous[neighbour] = current
+                queue.append(neighbour)
+    if target not in previous:
+        return None
+    path = []
+    step: str | None = target
+    while step is not None and step != origin:
+        path.append(step)
+        step = previous[step]
+    return tuple(reversed(path))
+
+
+_ROUTE_QUESTION = re.compile(
+    r"\b(?:how\s+(?:(?:do|can|should|would|could|will|shall|might)\s+(?:i|we)\s+|to\s+)"
+    r"(?:get|go|reach|travel|walk|head)|which\s+way|what(?:\s+is|\s+s)?\s+the\s+(?:way|route))\b"
+)
+
+
+def is_route_question(raw_text: str) -> bool:
+    """Recognize a question about how to reach a place; it never moves the player."""
+    return bool(_ROUTE_QUESTION.search(_normalize(raw_text)))
+
+
+def _last_attempted_destination(state: GameState) -> str | None:
+    for record in reversed(state.action_history):
+        if record.kind == "move" and record.target in LOCATIONS:
+            return record.target
+    return None
+
+
+def _route_answer(raw_text: str, state: GameState) -> tuple[str | None, str]:
+    """Return (destination, answer) for a route question, read-only."""
+    mentioned = _mentioned_ids(raw_text, LOCATIONS)
+    if len(mentioned) > 1:
+        return None, "Name one destination, for example 'how do I get to North Clinic?'"
+    if mentioned:
+        target = next(iter(mentioned))
+    else:
+        target = _last_attempted_destination(state)
+        if target is None:
+            return None, (
+                "I don't know which place you mean. Name it, for example "
+                "'how do I get to North Clinic?'"
+            )
+    name = LOCATIONS[target]["name"]
+    route = shortest_route(state.player_location, target)
+    if route == ():
+        return target, f"You're already at {name}."
+    if route is None:
+        return target, f"There is no route from {LOCATIONS[state.player_location]['name']} to {name}."
+    steps = [LOCATIONS[place]["name"] for place in route]
+    return target, "Go to " + ", then ".join(steps) + "."
+
+
+_CANCEL_WORDS = ("cancel", "stop", "never mind", "nevermind", "back")
+_QUIT_WORDS = ("q", "quit", "exit")
+_TYPO_MIN_LENGTH = 5
+
+
+def _within_one_edit(first: str, second: str) -> bool:
+    """Optimal string alignment distance <= 1 (one insert, delete, swap, or transposition)."""
+    if abs(len(first) - len(second)) > 1:
+        return False
+    rows = [list(range(len(second) + 1))]
+    for i in range(1, len(first) + 1):
+        row = [i] + [0] * len(second)
+        for j in range(1, len(second) + 1):
+            cost = 0 if first[i - 1] == second[j - 1] else 1
+            row[j] = min(rows[i - 1][j] + 1, row[j - 1] + 1, rows[i - 1][j - 1] + cost)
+            if i > 1 and j > 1 and first[i - 1] == second[j - 2] and first[i - 2] == second[j - 1]:
+                row[j] = min(row[j], rows[i - 2][j - 2] + 1)
+        rows.append(row)
+    return rows[-1][-1] <= 1
+
+
+def classify_control_word(raw_text: str) -> str | None:
+    """Return 'cancel' or 'quit' when the whole input is a control word, else None.
+
+    Words of five or more letters also match close typos ("cancle", "cancell");
+    shorter words must match exactly so ordinary input is never swallowed.
+    """
+    text = " ".join(_normalize(raw_text).split())
+    if text in _QUIT_WORDS:
+        return "quit"
+    if text in _CANCEL_WORDS:
+        return "cancel"
+    if any(
+        len(word) >= _TYPO_MIN_LENGTH and _within_one_edit(text, word)
+        for word in _CANCEL_WORDS
+    ):
+        return "cancel"
+    return None
+
+
 def interpret_action(raw_text: str) -> Action:
     """Turn free-form input into a small deterministic action vocabulary."""
     text = _normalize(raw_text)
@@ -116,7 +238,7 @@ def validate_action(action: Action, state: GameState) -> Validation:
         if target == state.player_location:
             return Validation(False, f"You're already at {LOCATIONS[target]['name']}.")
         if target not in LOCATIONS[state.player_location]["connections"]:
-            return Validation(False, "There is no direct route there from your current location.")
+            return Validation(False, _no_route_reason(state.player_location, target))
         return Validation(True, "The route is open.")
 
     if action.kind == "talk":
@@ -503,6 +625,12 @@ _NEGATION = re.compile(
 _ACTION_WORD = re.compile(rf"\b(?:{_ACTION_WORDS})\b", re.IGNORECASE)
 
 
+NEGATION_QUESTION = (
+    "I read a negation in that request, so I haven't taken any action. "
+    "Please rephrase what you want to do."
+)
+
+
 def _has_negated_action_intent(raw_text: str) -> bool:
     """Treat a negated action clause as uncertain and require player confirmation.
 
@@ -746,12 +874,29 @@ def process_action(
     clarification: str | None = None,
 ) -> ActionRecord:
     """Interpret, validate, apply only allowed actions, and record every attempt."""
-    if _has_negated_action_intent(raw_text):
-        return _clarification_record(
+    if not raw_text.strip() or classify_control_word(raw_text) is not None:
+        # Blank input and control words are never sent to the AI. The input loop
+        # handles them first; this guard covers any other caller.
+        return _record_interpretation(
             raw_text,
+            Action(raw_text, "unknown"),
+            Validation(False, "Empty input or a control word; nothing to do."),
+            "There's nothing to do.",
             state,
-            "I read a negation in that request, so I haven't taken any action. Please rephrase what you want to do.",
         )
+
+    if is_route_question(raw_text):
+        target, answer = _route_answer(raw_text, state)
+        return _record_interpretation(
+            raw_text,
+            Action(raw_text, "route", target),
+            Validation(True, "Route information only; no world state was changed."),
+            answer,
+            state,
+        )
+
+    if _has_negated_action_intent(raw_text):
+        return _clarification_record(raw_text, state, NEGATION_QUESTION)
 
     information_fallback = _information_fallback(raw_text, state)
     if information_fallback:

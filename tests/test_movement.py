@@ -114,8 +114,13 @@ class RouteTests(unittest.TestCase):
                 before = world_snapshot(state)
                 record = process_action(f"go to {LOCATIONS[target]['name']}", state)
                 self.assertFalse(record.accepted)
+                reachable = ", ".join(
+                    LOCATIONS[place]["name"] for place in LOCATIONS[origin]["connections"]
+                )
                 self.assertEqual(
-                    record.reason, "There is no direct route there from your current location."
+                    record.reason,
+                    f"There is no direct route to {LOCATIONS[target]['name']} from "
+                    f"{LOCATIONS[origin]['name']}. From here you can go to: {reachable}.",
                 )
                 self.assertEqual(world_snapshot(state), before)
 
