@@ -111,8 +111,10 @@ def validate_action(action: Action, state: GameState) -> Validation:
         target = _canonical_location_target(action.target)
         if target not in LOCATIONS:
             return Validation(False, "I couldn't identify a destination in that request.")
+        # The current location is checked before routes: it is never a connection
+        # of itself, and the check must not depend on how the move was requested.
         if target == state.player_location:
-            return Validation(True, f"You are already at {LOCATIONS[target]['name']}.")
+            return Validation(False, f"You're already at {LOCATIONS[target]['name']}.")
         if target not in LOCATIONS[state.player_location]["connections"]:
             return Validation(False, "There is no direct route there from your current location.")
         return Validation(True, "The route is open.")
@@ -167,8 +169,6 @@ def apply_action(action: Action, state: GameState) -> None:
 def _apply_validated_action(action: Action, state: GameState) -> None:
     """Apply effects to a transaction draft after its caller validated the action."""
     if action.kind == "move":
-        if action.target == state.player_location:
-            return
         origin = state.player_location
         state.player_location = action.target  # validated target and route
         record_event(
@@ -402,8 +402,6 @@ def generate_story_response(action: Action, validation: Validation, state: GameS
         return validation.reason
 
     if action.kind == "move":
-        if action.target == state.player_location:
-            return validation.reason
         return f"You travel to {LOCATIONS[state.player_location]['name']}."
     if action.kind == "talk":
         return CHARACTERS[action.target]["dialogue"]
