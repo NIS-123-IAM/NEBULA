@@ -4,11 +4,20 @@ import json
 import re
 from dataclasses import dataclass
 
-from game.ai.contracts import AIRequest, AIUnavailableError, ActionProposal
+from game.ai.contracts import AIRequest, AIUnavailableError, ActionProposal, Interpretation
 from game.ai.manager import AIManager
 from game.content import CHARACTERS, LOCATIONS, OBJECTIVE
 from game.models import Action, ActionRecord, GameState
-from game.state import discover_clue, record_action
+from game.state import (
+    character_memory_context,
+    create_event,
+    create_knowledge_item,
+    discover_clue,
+    grant_player_knowledge,
+    learn_character,
+    record_action,
+    record_event,
+)
 
 
 @dataclass(frozen=True)
@@ -30,6 +39,47 @@ def _match_alias(text: str, items: dict, alias_key: str) -> str | None:
             if alias_normalized == normalized or alias_normalized in normalized:
                 matches.append((len(alias_normalized), item_id))
     return max(matches)[1] if matches else None
+
+
+def _canonical_location_target(target: str | None) -> str | None:
+    """Resolve an exact location ID, name, or alias without accepting invented places."""
+    if not isinstance(target, str):
+        return target
+    normalized = _normalize(target)
+    for location_id, location in LOCATIONS.items():
+        candidates = {location_id.replace("_", " "), location["name"], *location["aliases"]}
+        for candidate in candidates:
+            candidate_normalized = _normalize(candidate)
+            if normalized in (candidate_normalized, f"the {candidate_normalized}"):
+                return location_id
+    return target
+
+
+def _canonicalize_action(action: Action) -> Action:
+    if action.kind != "move":
+        return action
+    return Action(
+        action.raw_text,
+        action.kind,
+        _canonical_location_target(action.target),
+        action.knowledge_id,
+    )
+
+
+def _canonicalize_proposal(proposal: ActionProposal) -> ActionProposal:
+    if proposal.kind != "move":
+        return proposal
+    return ActionProposal(
+        proposal.kind,
+        _canonical_location_target(proposal.target),
+        proposal.knowledge_id,
+    )
+
+
+def _canonicalize_interpretation(result: Interpretation) -> Interpretation:
+    actions = tuple(_canonicalize_proposal(action) for action in result.actions)
+    target = _canonical_location_target(result.target) if result.kind == "move" else result.target
+    return Interpretation(result.status, result.kind, target, result.question, actions)
 
 
 def interpret_action(raw_text: str) -> Action:
@@ -58,9 +108,12 @@ def interpret_action(raw_text: str) -> Action:
 def validate_action(action: Action, state: GameState) -> Validation:
     """Check world rules without changing state."""
     if action.kind == "move":
-        if action.target not in LOCATIONS:
+        target = _canonical_location_target(action.target)
+        if target not in LOCATIONS:
             return Validation(False, "I couldn't identify a destination in that request.")
-        if action.target not in LOCATIONS[state.player_location]["connections"]:
+        if target == state.player_location:
+            return Validation(True, f"You are already at {LOCATIONS[target]['name']}.")
+        if target not in LOCATIONS[state.player_location]["connections"]:
             return Validation(False, "There is no direct route there from your current location.")
         return Validation(True, "The route is open.")
 
@@ -80,16 +133,267 @@ def validate_action(action: Action, state: GameState) -> Validation:
             return Validation(False, "You have already searched this location thoroughly.")
         return Validation(True, "There is something here to examine.")
 
+    if action.kind == "inform":
+        if action.target not in CHARACTERS:
+            return Validation(False, "I couldn't identify whom you want to inform.")
+        if CHARACTERS[action.target]["location"] != state.player_location:
+            return Validation(False, "That person is not at your current location.")
+        item = state._knowledge_base.get(action.knowledge_id or "")
+        if item is None or not state.player_knows(item.knowledge_id):
+            return Validation(False, "You do not know that information yet.")
+        if not item.permitted_to_share:
+            return Validation(False, "That information cannot be shared.")
+        if any(
+            memory.knowledge_id == item.knowledge_id
+            for memory in state.character_memories.for_character(action.target)
+        ):
+            return Validation(False, "That person already knows this information.")
+        return Validation(True, "The information can be shared with the person here.")
+
     return Validation(False, "That action is not understood yet. Try moving, talking, looking, or investigating.")
 
 
 def apply_action(action: Action, state: GameState) -> None:
-    """Apply a validated action's world effects. Call only after validation."""
+    """Validate, stage, and commit one action and its events transactionally."""
+    action = _canonicalize_action(action)
+    validation = validate_action(action, state)
+    if not validation.allowed:
+        return
+    draft = _draft_world_state(state)
+    _apply_validated_action(action, draft)
+    _commit_world_state(state, draft)
+
+
+def _apply_validated_action(action: Action, state: GameState) -> None:
+    """Apply effects to a transaction draft after its caller validated the action."""
     if action.kind == "move":
+        if action.target == state.player_location:
+            return
+        origin = state.player_location
         state.player_location = action.target  # validated target and route
+        record_event(
+            state,
+            create_event(
+                state,
+                event_type="player_moved",
+                description=f"The player moved from {origin} to {action.target}.",
+                location_id=action.target,
+                details={"from_location_id": origin, "to_location_id": action.target},
+            ),
+        )
+    elif action.kind == "talk":
+        character = CHARACTERS[action.target]
+        event = create_event(
+                state,
+                event_type="character_conversation",
+                description=f"The player spoke with {character['name']}.",
+                character_ids=(action.target,),
+                location_id=state.player_location,
+                knowledge_recipients=(action.target,),
+                details={"character_id": action.target, "statement": character["dialogue"]},
+            )
+        record_event(state, event)
+        knowledge = next(
+            (
+                item for item in state.knowledge_items
+                if item.kind == "claim"
+                and item.source_character_id == action.target
+                and item.content == character["dialogue"]
+            ),
+            None,
+        )
+        if knowledge is None:
+            knowledge = create_knowledge_item(
+                state,
+                event_id=event.event_id,
+                content=character["dialogue"],
+                kind="claim",
+                label=f"{character['name']}'s statement",
+                source_character_id=action.target,
+            )
+        grant_player_knowledge(state, knowledge.knowledge_id)
+        if not any(
+            memory.knowledge_id == knowledge.knowledge_id
+            for memory in state.character_memories.for_character(action.target)
+        ):
+            learn_character(
+                state,
+                character_id=action.target,
+                knowledge_id=knowledge.knowledge_id,
+                event_id=event.event_id,
+                learning_method="participated",
+            )
     elif action.kind == "investigate":
         location = LOCATIONS[state.player_location]
-        discover_clue(state, location["clue_id"])
+        clue_id = location["clue_id"]
+        if clue_id not in state.discovered_clues:
+            discover_clue(state, clue_id)
+            event = create_event(
+                    state,
+                    event_type="clue_discovered",
+                    description=f"The player discovered a clue at {location['name']}.",
+                    location_id=state.player_location,
+                    details={"clue_id": clue_id, "clue_content": location["clue_text"]},
+                    dedupe_key=f"clue_discovered:{clue_id}",
+                )
+            _record_event_knowledge(
+                state,
+                event,
+                content=location["clue_text"],
+                kind="fact",
+                label=clue_id,
+                player_knows=True,
+            )
+    elif action.kind == "inform":
+        item = state._knowledge_base.get(action.knowledge_id or "")
+        # validate_action guarantees the recipient, source and permission.
+        recipient = action.target
+        event = create_event(
+            state,
+            event_type="information_shared",
+            description=f"The player told {CHARACTERS[recipient]['name']} one piece of information.",
+            character_ids=(recipient,),
+            location_id=state.player_location,
+            knowledge_recipients=(recipient,),
+            details={
+                "knowledge_id": item.knowledge_id,
+                "source_event_id": item.event_id,
+                "knowledge_kind": item.kind,
+                "speaker_id": "player",
+            },
+        )
+        record_event(state, event)
+        learn_character(
+            state,
+            character_id=recipient,
+            knowledge_id=item.knowledge_id,
+            event_id=event.event_id,
+            learning_method="informed",
+            source_actor_id="player",
+        )
+
+
+def _record_event_knowledge(
+    state: GameState,
+    event,
+    *,
+    content: str,
+    kind: str,
+    label: str = "",
+    source_character_id: str | None = None,
+    permitted_to_share: bool = True,
+    player_knows: bool = False,
+    learning_methods: dict[str, str] | None = None,
+    corrects_knowledge_id: str | None = None,
+    contradicts_knowledge_id: str | None = None,
+):
+    """Record one event-backed knowledge item and its explicitly evidenced learners."""
+    record_event(state, event)
+    knowledge = create_knowledge_item(
+        state,
+        event_id=event.event_id,
+        content=content,
+        kind=kind,
+        label=label,
+        source_character_id=source_character_id,
+        permitted_to_share=permitted_to_share,
+        corrects_knowledge_id=corrects_knowledge_id,
+        contradicts_knowledge_id=contradicts_knowledge_id,
+    )
+    if player_knows:
+        grant_player_knowledge(state, knowledge.knowledge_id)
+    methods = learning_methods or {}
+    for character_id in event.character_ids:
+        learn_character(
+            state,
+            character_id=character_id,
+            knowledge_id=knowledge.knowledge_id,
+            event_id=event.event_id,
+            learning_method=methods.get(character_id, "participated"),
+        )
+    for character_id in event.witness_ids:
+        if character_id not in event.character_ids:
+            learn_character(
+                state,
+                character_id=character_id,
+                knowledge_id=knowledge.knowledge_id,
+                event_id=event.event_id,
+                learning_method=methods.get(character_id, "witnessed"),
+            )
+    return knowledge
+
+
+def record_knowledge_event(
+    state: GameState,
+    event,
+    *,
+    content: str,
+    kind: str,
+    label: str = "",
+    source_character_id: str | None = None,
+    permitted_to_share: bool = True,
+    player_knows: bool = False,
+    corrects_knowledge_id: str | None = None,
+    contradicts_knowledge_id: str | None = None,
+) -> str:
+    """Atomically record an authored event, its one knowledge item, and evidenced memories."""
+    draft = _draft_world_state(state)
+    item = _record_event_knowledge(
+        draft,
+        event,
+        content=content,
+        kind=kind,
+        label=label,
+        source_character_id=source_character_id,
+        permitted_to_share=permitted_to_share,
+        player_knows=player_knows,
+        corrects_knowledge_id=corrects_knowledge_id,
+        contradicts_knowledge_id=contradicts_knowledge_id,
+    )
+    _commit_world_state(state, draft)
+    return item.knowledge_id
+
+
+def record_independent_discovery(
+    state: GameState,
+    *,
+    character_id: str,
+    location_id: str,
+    clue_id: str,
+    content: str,
+) -> str:
+    """Record a Python-authored NPC discovery and that character's specific knowledge."""
+    if character_id not in CHARACTERS:
+        raise ValueError("Unknown discovering character.")
+    if location_id not in LOCATIONS or CHARACTERS[character_id]["location"] != location_id:
+        raise ValueError("The character cannot independently discover information there.")
+    draft = _draft_world_state(state)
+    event = create_event(
+        draft,
+        event_type="clue_discovered",
+        description=f"{CHARACTERS[character_id]['name']} independently discovered {clue_id}.",
+        character_ids=(character_id,),
+        location_id=location_id,
+        details={"clue_id": clue_id, "discoverer_id": character_id},
+        dedupe_key=f"character_discovery:{character_id}:{clue_id}",
+    )
+    record_event(draft, event)
+    item = create_knowledge_item(
+        draft,
+        event_id=event.event_id,
+        content=content,
+        kind="fact",
+        label=clue_id,
+    )
+    learn_character(
+        draft,
+        character_id=character_id,
+        knowledge_id=item.knowledge_id,
+        event_id=event.event_id,
+        learning_method="independently_discovered",
+    )
+    _commit_world_state(state, draft)
+    return item.knowledge_id
 
 
 def generate_story_response(action: Action, validation: Validation, state: GameState) -> str:
@@ -98,6 +402,8 @@ def generate_story_response(action: Action, validation: Validation, state: GameS
         return validation.reason
 
     if action.kind == "move":
+        if action.target == state.player_location:
+            return validation.reason
         return f"You travel to {LOCATIONS[state.player_location]['name']}."
     if action.kind == "talk":
         return CHARACTERS[action.target]["dialogue"]
@@ -107,6 +413,8 @@ def generate_story_response(action: Action, validation: Validation, state: GameS
     if action.kind == "investigate":
         location = LOCATIONS[state.player_location]
         return location["clue_text"]
+    if action.kind == "inform":
+        return f"You told {CHARACTERS[action.target]['name']} about the information."
     return validation.reason
 
 
@@ -134,7 +442,30 @@ def _ai_request(raw_text: str, state: GameState, clarification: str | None = Non
             for character_id, item in CHARACTERS.items()
         ],
         "discovered_clues": list(state.discovered_clues),
+        "player_knowledge": [
+            {
+                "knowledge_id": item.knowledge_id,
+                "label": item.label,
+                "content": item.content,
+                "kind": item.kind,
+            }
+            for item in state.knowledge_items
+            if state.player_knows(item.knowledge_id) and item.permitted_to_share
+        ],
     }
+    mentioned_characters = _mentioned_ids(raw_text, CHARACTERS)
+    character_interaction = bool(
+        re.search(
+            r"\b(?:talk|speak|ask|question|interview|tell|inform|share|explain|conversation)\b",
+            _normalize(raw_text),
+        )
+    )
+    if character_interaction and len(mentioned_characters) == 1:
+        character_id = next(iter(mentioned_characters))
+        context["character_memory"] = {
+            "character_id": character_id,
+            "memories": character_memory_context(state, character_id),
+        }
     player_text = raw_text
     if clarification:
         player_text = f"Original request: {raw_text}\nPlayer clarification: {clarification}"
@@ -159,7 +490,8 @@ _ACTION_WORDS = (
     r"sneak(?:s|ed|ing)?|investigat(?:e|es|ed|ing)|search(?:es|ed|ing)?|"
     r"examin(?:e|es|ed|ing)|inspect(?:s|ed|ing)?|talk(?:s|ed|ing)?|"
     r"speak(?:s|ing|spoke|spoken)|ask(?:s|ed|ing)?|question(?:s|ed|ing)?|"
-    r"interview(?:s|ed|ing)?|look(?:s|ed|ing)?"
+    r"interview(?:s|ed|ing)?|look(?:s|ed|ing)?|tell(?:s|ing|told)?|"
+    r"inform(?:s|ed|ing)?|share(?:s|d|ing)?|explain(?:s|ed|ing)?"
 )
 _NEGATION = re.compile(
     r"\b(?:do\s+not(?!\s+mind\b)|don['’]?t(?!\s+mind\b)|"
@@ -202,6 +534,10 @@ def _action_intent_kinds(raw_text: str) -> tuple[str, ...]:
         for kind, pattern in _FALLBACK_ACTION_PATTERNS
         for match in re.finditer(pattern, text)
     ]
+    intents.extend(
+        (match.start(), "inform")
+        for match in re.finditer(r"\b(?:tell|inform|share|explain)\b", text)
+    )
     return tuple(kind for _, kind in sorted(intents))
 
 
@@ -222,11 +558,21 @@ def _proposals_cover_known_intents(
 def _has_unresolved_known_target(raw_text: str) -> bool:
     """Do not accept a model guess when a recognized verb names no unique entity."""
     text = _normalize(raw_text)
-    has_movement = bool(re.search(_FALLBACK_ACTION_PATTERNS[0][1], text))
-    has_talk = bool(re.search(_FALLBACK_ACTION_PATTERNS[2][1], text))
-    return (
-        (has_movement and len(_mentioned_ids(raw_text, LOCATIONS)) > 1)
-        or (has_talk and len(_mentioned_ids(raw_text, CHARACTERS)) > 1)
+    clauses = re.split(r"\b(?:and|or|then|before|after|but|while)\b", text)
+    return any(
+        (
+            bool(re.search(_FALLBACK_ACTION_PATTERNS[0][1], clause))
+            and len(_mentioned_ids(clause, LOCATIONS)) > 1
+        )
+        or (
+            bool(re.search(_FALLBACK_ACTION_PATTERNS[2][1], clause))
+            and len(_mentioned_ids(clause, CHARACTERS)) > 1
+        )
+        or (
+            bool(re.search(r"\b(?:tell|inform|share|explain)\b", clause))
+            and len(_mentioned_ids(clause, CHARACTERS)) > 1
+        )
+        for clause in clauses
     )
 
 
@@ -273,6 +619,33 @@ def _natural_language_fallback(raw_text: str) -> tuple[ActionProposal, ...]:
     return _action_sequence_from_fallback(raw_text)
 
 
+def _information_fallback(raw_text: str, state: GameState) -> tuple[ActionProposal, ...]:
+    """Resolve an explicit tell/share request only when recipient and item are unique."""
+    normalized = _normalize(raw_text)
+    if not re.search(r"\b(?:tell|inform|share|explain)\b", normalized):
+        return ()
+    if any(kind != "inform" for kind in _action_intent_kinds(raw_text)):
+        return ()
+    characters = _mentioned_ids(raw_text, CHARACTERS)
+    if len(characters) != 1:
+        return ()
+    matching_items = []
+    for item in state.knowledge_items:
+        if not state.player_knows(item.knowledge_id) or not item.permitted_to_share:
+            continue
+        names = {item.knowledge_id.replace("_", " ").replace(":", " ")}
+        if item.label:
+            names.add(item.label.replace("_", " ").replace(":", " "))
+        if any(
+            re.search(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])", normalized)
+            for name in names if name
+        ):
+            matching_items.append(item)
+    if len(matching_items) != 1:
+        return ()
+    return (ActionProposal("inform", next(iter(characters)), matching_items[0].knowledge_id),)
+
+
 def _clarification_record(raw_text: str, state: GameState, question: str) -> ActionRecord:
     action = Action(raw_text, "clarification")
     validation = Validation(False, "Clarification required; no world state was changed.")
@@ -283,7 +656,11 @@ def _apply_proposals(raw_text: str, proposals: tuple[ActionProposal, ...], state
     if len(proposals) > 1:
         return _apply_sequence(raw_text, proposals, state)
     proposal = proposals[0]
-    return _apply_interpretation(raw_text, Action(raw_text, proposal.kind, proposal.target), state)
+    return _apply_interpretation(
+        raw_text,
+        Action(raw_text, proposal.kind, proposal.target, proposal.knowledge_id),
+        state,
+    )
 
 
 def _record_interpretation(
@@ -300,16 +677,22 @@ def _record_interpretation(
         accepted=validation.allowed,
         reason=validation.reason,
         response=response,
+        knowledge_id=action.knowledge_id,
     )
     record_action(state, record)
     return record
 
 
 def _apply_interpretation(raw_text: str, action: Action, state: GameState) -> ActionRecord:
+    action = _canonicalize_action(action)
     validation = validate_action(action, state)
+    response_state = state
     if validation.allowed:
-        apply_action(action, state)
-    response = generate_story_response(action, validation, state)
+        draft = _draft_world_state(state)
+        _apply_validated_action(action, draft)
+        _commit_world_state(state, draft)
+        response_state = draft
+    response = generate_story_response(action, validation, response_state)
     record_text = raw_text
     if action.raw_text != raw_text:
         record_text = action.raw_text
@@ -318,31 +701,44 @@ def _apply_interpretation(raw_text: str, action: Action, state: GameState) -> Ac
 
 def _apply_sequence(raw_text: str, proposed_actions: tuple, state: GameState) -> ActionRecord:
     """Validate ordered steps against a draft state, then commit them atomically."""
-    draft = GameState(
-        player_location=state.player_location,
-        discovered_clues=list(state.discovered_clues),
-        completed_events=list(state.completed_events),
-    )
+    draft = _draft_world_state(state)
     responses = []
     for proposal in proposed_actions:
-        action = Action(raw_text, proposal.kind, proposal.target)
+        action = _canonicalize_action(
+            Action(raw_text, proposal.kind, proposal.target, proposal.knowledge_id)
+        )
         validation = validate_action(action, draft)
         if not validation.allowed:
             sequence_action = Action(raw_text, "sequence")
             return _record_interpretation(
                 raw_text, sequence_action, validation, validation.reason, state
             )
-        apply_action(action, draft)
+        _apply_validated_action(action, draft)
         responses.append(generate_story_response(action, validation, draft))
 
-    state.player_location = draft.player_location
-    state.discovered_clues = draft.discovered_clues
-    state.completed_events = draft.completed_events
+    _commit_world_state(state, draft)
     sequence_action = Action(raw_text, "sequence")
     validation = Validation(True, "Every proposed step passed world-rule validation.")
     return _record_interpretation(
         raw_text, sequence_action, validation, "\n".join(responses), state
     )
+
+
+def _draft_world_state(state: GameState) -> GameState:
+    return GameState(
+        player_location=state.player_location,
+        discovered_clues=list(state.discovered_clues),
+        completed_events=list(state.completed_events),
+        _event_history=state.event_history.copy(),
+        player_knowledge_ids=list(state.player_knowledge_ids),
+        _knowledge_base=state._knowledge_base.copy(),
+        _character_memories=state.character_memories.copy(),
+    )
+
+
+def _commit_world_state(state: GameState, draft: GameState) -> None:
+    """Commit a fully validated draft while preserving attempted-action history."""
+    state._commit_world_from(draft)
 
 
 def process_action(
@@ -359,7 +755,19 @@ def process_action(
             "I read a negation in that request, so I haven't taken any action. Please rephrase what you want to do.",
         )
 
+    information_fallback = _information_fallback(raw_text, state)
+    if information_fallback:
+        return _apply_proposals(raw_text, information_fallback, state)
+
     action = interpret_action(raw_text)
+    information_intent = bool(
+        re.search(r"\b(?:tell|inform|share|explain)\b", _normalize(raw_text))
+    )
+    if action.kind != "unknown" and (
+        len(_action_intent_kinds(raw_text)) > 1 or information_intent
+    ):
+        # Don't let the single-step parser consume the first part of a compound request.
+        action = Action(raw_text, "unknown")
     if action.kind != "unknown":
         return _apply_interpretation(raw_text, action, state)
 

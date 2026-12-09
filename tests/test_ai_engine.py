@@ -31,6 +31,9 @@ class AIEngineTests(unittest.TestCase):
         self.assertEqual(len(state.action_history), 1)
         context = json.loads(manager.requests[0].context_json)
         self.assertEqual(context["current_location"]["id"], "town_square")
+        town_square = next(location for location in context["locations"] if location["id"] == "town_square")
+        self.assertEqual(town_square["name"], "Town Square")
+        self.assertIn("town square", town_square["aliases"])
         self.assertEqual(context["objective"], "Find Dr. Elian Voss, the scientist who vanished from the town.")
 
     def test_impossible_ai_proposal_is_rejected_without_world_changes(self) -> None:
@@ -300,6 +303,64 @@ class AIEngineTests(unittest.TestCase):
         self.assertTrue(record.accepted)
         self.assertEqual(state.player_location, "clinic")
         self.assertEqual(manager.requests, [])
+
+    def test_town_square_name_variations_move_from_another_location(self) -> None:
+        for phrase in (
+            "go to town square",
+            "move to Town Square",
+            "go to the town square",
+        ):
+            with self.subTest(phrase=phrase):
+                state = new_game_state()
+                self.assertTrue(process_action("go to the clinic", state).accepted)
+                record = process_action(phrase, state)
+                self.assertTrue(record.accepted, record.reason)
+                self.assertEqual(state.player_location, "town_square")
+
+    def test_town_square_recognition_is_case_insensitive(self) -> None:
+        for phrase in ("GO TO TOWN SQUARE", "Move to tOwN sQuArE", "Go To The Town Square"):
+            with self.subTest(phrase=phrase):
+                state = new_game_state()
+                process_action("go to the clinic", state)
+                record = process_action(phrase, state)
+                self.assertTrue(record.accepted, record.reason)
+                self.assertEqual(state.player_location, "town_square")
+
+    def test_move_to_current_location_reports_already_there_without_ai(self) -> None:
+        state = new_game_state()
+        manager = FakeManager(error=AIUnavailableError("AI should not be called"))
+        events_before = state.event_history.snapshot()
+        record = process_action("go to town square", state, manager)
+        self.assertTrue(record.accepted)
+        self.assertIn("already at Town Square", record.response)
+        self.assertEqual(state.player_location, "town_square")
+        self.assertEqual(state.event_history.snapshot(), events_before)
+        self.assertEqual(manager.requests, [])
+
+    def test_nonexistent_destination_is_rejected_without_ai_inventing_a_place(self) -> None:
+        state = new_game_state()
+        manager = FakeManager(Interpretation("action", "move", "clinic"))
+        record = process_action("go to Atlantis", state, manager)
+        self.assertFalse(record.accepted)
+        self.assertIn("couldn't identify a destination", record.reason)
+        self.assertEqual(state.player_location, "town_square")
+        self.assertEqual(manager.requests, [])
+
+    def test_ai_location_name_is_canonicalized_before_python_validation(self) -> None:
+        state = new_game_state()
+        process_action("go to the clinic", state)
+        manager = FakeManager(Interpretation("action", "move", "Town Square"))
+        record = process_action("Could you take me back to Town Square?", state, manager)
+        self.assertTrue(record.accepted, record.reason)
+        self.assertEqual(state.player_location, "town_square")
+
+    def test_ai_unknown_location_alias_is_still_rejected(self) -> None:
+        state = new_game_state()
+        process_action("go to the clinic", state)
+        manager = FakeManager(Interpretation("action", "move", "Somewhere New"))
+        record = process_action("Take me somewhere new", state, manager)
+        self.assertFalse(record.accepted)
+        self.assertEqual(state.player_location, "clinic")
 
     def test_ai_failure_falls_back_to_deterministic_unknown_action(self) -> None:
         state = new_game_state()
