@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from game.content import CHARACTERS, LOCATIONS
-from game.engine import process_action
+from game.engine import _ai_request, process_action
 from game.state import new_game_state
 from game.state_store import load_game, save_game
 
@@ -86,6 +86,25 @@ class LegacyClueTests(unittest.TestCase):
             path = Path(temp_dir) / "save.json"
             save_game(state, path)
             self.assertEqual(load_game(path).to_dict(), state.to_dict())
+
+
+class AIContextTests(unittest.TestCase):
+    def test_ai_context_lists_only_clues_the_player_knows(self) -> None:
+        for location_id, location in LOCATIONS.items():
+            with self.subTest(learned=location_id):
+                state = legacy_state(location_id)
+                process_action("investigate", state)
+                context = json.loads(_ai_request("hello there", state).context_json)
+                self.assertEqual(context["discovered_clues"], [location["clue_id"]])
+                for other in LOCATIONS.values():
+                    if other["clue_id"] != location["clue_id"]:
+                        self.assertNotIn(other["clue_id"], context["discovered_clues"])
+                        self.assertNotIn(other["clue_id"], [k["label"] for k in context["player_knowledge"]])
+
+    def test_ai_context_is_empty_for_a_legacy_state_with_nothing_learned(self) -> None:
+        context = json.loads(_ai_request("hello there", legacy_state("town_square")).context_json)
+        self.assertEqual(context["discovered_clues"], [])
+        self.assertEqual(context["player_knowledge"], [])
 
 
 class LegacySaveTests(unittest.TestCase):

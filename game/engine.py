@@ -758,7 +758,12 @@ def _ai_request(raw_text: str, state: GameState, clarification: str | None = Non
             }
             for character_id, item in CHARACTERS.items()
         ],
-        "discovered_clues": list(state.discovered_clues),
+        # Only clues the player actually knows: saves from before Milestone 3.2
+        # list discovered clues that were never received as knowledge.
+        "discovered_clues": [
+            location["clue_id"] for location in LOCATIONS.values()
+            if _player_knows_clue(state, location["clue_id"])
+        ],
         "player_knowledge": [
             {
                 "knowledge_id": item.knowledge_id,
