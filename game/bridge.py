@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import Any
 
 from game.ai.manager import AIManager
-from game.content import CHARACTERS, LOCATIONS, OBJECTIVE
-from game.engine import InvalidClick
-from game.frontend import start_new_game, start_text
+from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, OBJECTIVE
+from game.engine import InvalidClick, item_display_name, show_items
+from game.frontend import opening_text, start_new_game, start_text
 from game.knowledge import CLUE_IDS
 from game.models import GameState
 from game.session import NEW_GAME_WORDS, InputSession, SessionOutput
@@ -74,42 +74,91 @@ class GameBridge:
         for item in state.knowledge_items:
             if item.label in CLUE_IDS and state.player_knows(item.knowledge_id):
                 clues.setdefault(item.label, item.content)
-        return {
+        places = open_locations(state)
+        view = {
             "objective": OBJECTIVE,
             "location": {"id": here, "name": LOCATIONS[here]["name"]},
             "locations": [
                 {
                     "id": place,
                     "name": LOCATIONS[place]["name"],
+                    "description": LOCATIONS[place]["description"],
                     "connections": list(open_connections(state, place)),
                     "current": place == here,
+                    "spots": _spots(place, clues),
                 }
-                for place in open_locations(state)
+                for place in places
             ],
             "characters_here": [
                 {"id": person_id, "name": person["name"]}
                 for person_id, person in CHARACTERS.items()
                 if person["location"] == here
             ],
+            # Everyone standing in an open place, so a screen can show them there.
+            "characters": [
+                {"id": person_id, "name": person["name"], "location": person["location"]}
+                for person_id, person in CHARACTERS.items()
+                if person["location"] in places
+            ],
             "clues": [{"id": label, "text": text} for label, text in clues.items()],
+            # What the player can show someone, by knowledge ID.
+            "notebook": [
+                {"id": item.knowledge_id, "name": item_display_name(item), "text": item.content}
+                for item in show_items(state)
+            ],
             "case_solved": case_solved(state),
             "awaiting": self.session.awaiting,
             "ai_available": self.session.ai_manager is not None,
         }
+        if view["case_solved"]:
+            view["missing_person"] = {
+                "name": MISSING_PERSON["name"],
+                "location": MISSING_PERSON["location"],
+            }
+        return view
 
     def intro(self) -> dict[str, Any]:
-        return {"text": start_text(self.state, self.resumed), "state": self.view()}
+        return {
+            "text": start_text(self.state, self.resumed),
+            "opening": opening_text(self.state, self.resumed),
+            "state": self.view(),
+        }
 
     # Actions.
 
-    def click(self, kind: Any, target: Any = None) -> dict[str, Any]:
-        if not isinstance(kind, str) or not (target is None or isinstance(target, str)):
-            raise BridgeError(400, "An action needs a text 'kind' and an optional text 'target'.")
+    def click(self, kind: Any, target: Any = None, via: Any = "click") -> dict[str, Any]:
+        if (
+            not isinstance(kind, str)
+            or not (target is None or isinstance(target, str))
+            or not isinstance(via, str)
+        ):
+            raise BridgeError(400, "An action needs a text 'kind', an optional text 'target' and 'via'.")
         try:
-            output = self.session.handle_click(kind, target)
+            output = self.session.handle_click(kind, target, via)
         except InvalidClick as exc:
             raise BridgeError(400, str(exc)) from None
         return self._finish(output)
+
+    def talk(self, character_id: Any, text: Any) -> dict[str, Any]:
+        if not isinstance(character_id, str) or not isinstance(text, str):
+            raise BridgeError(400, "Talking needs a text 'character_id' and 'text'.")
+        try:
+            output = self.session.handle_speech(character_id, text)
+        except InvalidClick as exc:
+            raise BridgeError(400, str(exc)) from None
+        return self._finish(output)
+
+    def show(self, character_id: Any, item_id: Any) -> dict[str, Any]:
+        if not isinstance(character_id, str) or not isinstance(item_id, str):
+            raise BridgeError(400, "Showing needs a text 'character_id' and 'item_id'.")
+        try:
+            output = self.session.handle_show(character_id, item_id)
+        except InvalidClick as exc:
+            raise BridgeError(400, str(exc)) from None
+        return self._finish(output)
+
+    def hint(self) -> dict[str, Any]:
+        return self._finish(self.session.hint())
 
     def say(self, text: Any) -> dict[str, Any]:
         if not isinstance(text, str):
@@ -134,13 +183,34 @@ class GameBridge:
             text = start_text(state, resumed=False)
             if backup is not None:
                 text = f"Your previous game is kept as {backup.name}.\n{text}"
-            return {"text": text, "state": self.view(), "new_game": True}
+            opening = opening_text(state, resumed=False)
+            if backup is not None:
+                opening = f"Your previous game is kept as {backup.name}.\n{opening}"
+            return {"text": text, "opening": opening, "state": self.view(), "new_game": True}
         if output.quit:
             save_game(self.state, self.save_path)
             return {"text": QUIT_TEXT, "state": self.view()}
         if output.save:
             save_game(self.state, self.save_path)
         return {"text": output.text or "", "state": self.view()}
+
+
+def _spots(place: str, known: dict[str, str]) -> list[dict[str, Any]]:
+    """The objects a screen shows in a place, each doing what its typed command does."""
+    location = LOCATIONS[place]
+    spots = []
+    if location.get("clue_id") and location.get("clue_spot"):
+        spots.append({
+            "id": location["clue_id"], "label": location["clue_spot"],
+            "action": "investigate", "found": location["clue_id"] in known,
+        })
+    for detail in location["details"]:
+        if detail.get("spot"):
+            spots.append({
+                "id": detail["id"], "label": detail["spot"],
+                "action": "look", "found": detail["id"] in known,
+            })
+    return spots
 
 
 def is_loopback_host(host: str) -> bool:
@@ -249,8 +319,13 @@ class _Handler(BaseHTTPRequestHandler):
         routes = {
             ("GET", "/state"): lambda: {"state": bridge.view()},
             ("GET", "/intro"): bridge.intro,
-            ("POST", "/action"): lambda: bridge.click(body.get("kind"), body.get("target")),
+            ("POST", "/action"): lambda: bridge.click(
+                body.get("kind"), body.get("target"), body.get("via", "click")
+            ),
             ("POST", "/say"): lambda: bridge.say(body.get("text")),
+            ("POST", "/talk"): lambda: bridge.talk(body.get("character_id"), body.get("text")),
+            ("POST", "/show"): lambda: bridge.show(body.get("character_id"), body.get("item_id")),
+            ("POST", "/hint"): bridge.hint,
             ("POST", "/new-game"): bridge.ask_new_game,
             ("POST", "/new-game/answer"): lambda: bridge.answer_new_game(body.get("answer")),
         }

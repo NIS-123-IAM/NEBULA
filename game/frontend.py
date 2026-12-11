@@ -21,6 +21,14 @@ def locations_line(state: GameState) -> str:
     return "Locations: " + ", ".join(LOCATIONS[place]["name"] for place in open_locations(state))
 
 
+def opening_text(state: GameState, resumed: bool) -> str:
+    """The objective and the opening (or where the player resumes), without the
+    terminal's typed-command help: for screens that are played with controls."""
+    if resumed:
+        return f"{OBJECTIVE}\nYou resume your search in {LOCATIONS[state.player_location]['name']}."
+    return f"{OBJECTIVE}\n{OPENING}"
+
+
 def start_text(state: GameState, resumed: bool) -> str:
     """The text shown when a game starts or resumes."""
     lines = ["", "NEBULA: Lumen", "", OBJECTIVE]

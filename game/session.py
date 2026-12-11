@@ -10,11 +10,16 @@ from game.ai.manager import AIManager
 from game.engine import (
     NEGATION_QUESTION,
     _correct_verb_typo,
+    CASE_SOLVED_REPLY,
     check_click,
+    check_show,
+    check_speech,
     classify_control_word,
     is_standalone_question,
     process_action,
     process_click,
+    process_show,
+    process_speech,
 )
 from game.hints import HintTracker
 from game.models import GameState
@@ -69,18 +74,40 @@ class InputSession:
         self._played = False
         return self._with_hint(self._handle(raw_text))
 
-    def handle_click(self, kind: str, target: str | None = None) -> SessionOutput:
+    def handle_click(self, kind: str, target: str | None = None, via: str = "click") -> SessionOutput:
         """A click from a game screen: the same engine path as the typed command.
 
         A malformed click raises InvalidClick before anything changes, including
         a pending question. A valid click drops any pending question, as a new
         typed command would.
         """
-        check_click(kind, target, self.state)
+        check_click(kind, target, self.state, via)
+        return self._structured(lambda: process_click(kind, target, self.state, self.ai_manager, via))
+
+    def handle_speech(self, character_id: str, text: str) -> SessionOutput:
+        """A line typed to one character in a dialogue box (see engine.process_speech)."""
+        check_speech(character_id, text)
+        return self._structured(lambda: process_speech(character_id, text, self.state, self.ai_manager))
+
+    def handle_show(self, character_id: str, item_id: str) -> SessionOutput:
+        """Show a notebook entry to a character (see engine.process_show)."""
+        check_show(character_id, item_id, self.state)
+        return self._structured(lambda: process_show(character_id, item_id, self.state, self.ai_manager))
+
+    def hint(self) -> SessionOutput:
+        """The hint button: the same hint as typing 'hint', with nothing recorded."""
+        self.pending = None
+        self.confirming_new_game = False
+        if case_solved(self.state):
+            return SessionOutput(CASE_SOLVED_REPLY)
+        return SessionOutput(f"{_HINT_PREFIX}{self.hints.next_hint(self.state)}")
+
+    def _structured(self, run) -> SessionOutput:
+        # Like a new typed command, a valid action drops any pending question.
         self.pending = None
         self.confirming_new_game = False
         self._played = True
-        record = process_click(kind, target, self.state, self.ai_manager)
+        record = run()
         return self._with_hint(SessionOutput(record.response, save=True))
 
     @property
