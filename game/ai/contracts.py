@@ -33,11 +33,32 @@ class Interpretation:
     actions: tuple[ActionProposal, ...] = ()
 
 
+@dataclass(frozen=True)
+class DialogueRequest:
+    """Bounded input for one character's line: their own context only, no GameState."""
+
+    character_id: str
+    player_text: str
+    context_json: str
+
+
+@dataclass(frozen=True)
+class DialogueReply:
+    """A proposed line of dialogue. Python validates it; ``shares`` never grants knowledge."""
+
+    line: str
+    shares: tuple[str, ...] = ()
+
+
 class AIProvider(Protocol):
     """Interface implemented by local or cloud interpretation providers."""
 
     def interpret(self, request: AIRequest) -> Interpretation:
         """Interpret input without changing game state or executing the action."""
+        ...
+
+    def reply(self, request: DialogueRequest) -> DialogueReply:
+        """Propose one line for one character; never changes game state."""
         ...
 
 

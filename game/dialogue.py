@@ -1,0 +1,157 @@
+"""Character dialogue: the AI proposes one line, Python validates it or uses a designer line.
+
+The AI receives one character's personality, speaking style, example lines and own
+memories, plus the player's words as untrusted data, never the game state. Every
+line is checked here before the player sees it, and a reply never grants knowledge:
+knowledge comes only from story logic in the engine.
+"""
+
+import json
+import re
+from dataclasses import dataclass
+
+from game.ai.contracts import AIUnavailableError, DialogueReply, DialogueRequest
+from game.ai.manager import AIManager
+from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, SECRETS, STORY_BEATS
+from game.models import GameState
+from game.state import character_memory_context
+from game.story import beat_happened, is_location_open, open_locations
+
+MAX_LINE_LENGTH = 280
+
+
+@dataclass(frozen=True)
+class DialogueOutcome:
+    """The line shown, where it came from ("ai" or "designer"), and why if blocked."""
+
+    line: str
+    source: str
+    blocked_reason: str | None = None
+
+
+def _normalize(text: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", text.lower().replace("’", "'").replace("'", "")).split())
+
+
+def _contains(text: str, phrase: str) -> bool:
+    return re.search(rf"(?<![a-z0-9]){re.escape(_normalize(phrase))}(?![a-z0-9])", text) is not None
+
+
+def _remembered_labels(state: GameState, character_id: str) -> set[str]:
+    labels = set()
+    for memory in state.character_memories.for_character(character_id):
+        item = state._knowledge_base.get(memory.knowledge_id)
+        if item is not None:
+            labels.add(item.label)
+    return labels
+
+
+def _lines_available(state: GameState, character_id: str) -> bool:
+    until = CHARACTERS[character_id].get("lines_until")
+    return not (until and beat_happened(state, until))
+
+
+def dialogue_request(raw_text: str, character_id: str, state: GameState) -> DialogueRequest:
+    """Bounded context: this character only, never another's memory or the world state."""
+    character = CHARACTERS[character_id]
+    memories = [
+        {"knowledge_id": memory["knowledge_id"], "content": memory["content"], "how": memory["learning_method"]}
+        for memory in character_memory_context(state, character_id)
+    ]
+    context = {
+        "character": {
+            "name": character["name"],
+            "role": character["role"],
+            "personality": character["personality"],
+            "speaking_style": character["speaking_style"],
+        },
+        "where": LOCATIONS[character["location"]]["name"],
+        "missing_person": MISSING_PERSON["short_name"],
+        "memories": memories,
+        "example_lines": list(character["lines"]) if _lines_available(state, character_id) else [],
+    }
+    return DialogueRequest(
+        character_id=character_id,
+        player_text=raw_text,
+        context_json=json.dumps(context, separators=(",", ":")),
+    )
+
+
+def blocked_reason(reply: DialogueReply, character_id: str, state: GameState) -> str | None:
+    """Why a proposed line can't be shown, or None if it passes every check."""
+    line = reply.line
+    if not isinstance(line, str) or not line.strip():
+        return "empty line"
+    if len(line.strip()) > MAX_LINE_LENGTH:
+        return "line too long"
+    remembered_ids = {
+        memory.knowledge_id for memory in state.character_memories.for_character(character_id)
+    }
+    if any(knowledge_id not in remembered_ids for knowledge_id in reply.shares):
+        return "shares knowledge the character doesn't have"
+    text = _normalize(line)
+    # Names of places anyone can visit are not secrets, even when they contain a
+    # term such as "north" ("North Clinic").
+    for location_id in sorted(open_locations(state), key=lambda place: -len(LOCATIONS[place]["name"])):
+        text = re.sub(
+            rf"(?<![a-z0-9]){re.escape(_normalize(LOCATIONS[location_id]['name']))}(?![a-z0-9])", " ", text
+        )
+    for phrase in CHARACTERS[character_id].get("never_says", ()):
+        if _contains(text, phrase):
+            return f"out of character: {phrase!r}"
+    remembered = _remembered_labels(state, character_id)
+    for secret in SECRETS:
+        if "until_open" in secret and is_location_open(state, secret["until_open"]):
+            continue
+        if remembered & set(secret.get("known_by", ())):
+            continue
+        for term in secret["terms"]:
+            if _contains(text, term):
+                return f"reveals {secret['id']}: {term!r}"
+    for beat_id, beat in STORY_BEATS.items():
+        if not beat_happened(state, beat_id) and _normalize(beat["text"])[:40] in text:
+            return f"speaks {beat_id} before its beat"
+    return None
+
+
+def clean_line(line: str, character_id: str) -> str:
+    """Tidy a proposed line: one paragraph, no wrapping quotes or speaker name."""
+    line = " ".join(line.split()).strip()
+    name = CHARACTERS[character_id]["name"]
+    for prefix in (f"{name}:", f"{name.split()[0]}:"):
+        if line.lower().startswith(prefix.lower()):
+            line = line[len(prefix):].strip()
+    if len(line) >= 2 and line[0] in "\"'“" and line[-1] in "\"'”":
+        line = line[1:-1].strip()
+    return line
+
+
+def designer_line(character_id: str, state: GameState) -> str:
+    """A designer line from the story file, rotating with each conversation."""
+    character = CHARACTERS[character_id]
+    if not _lines_available(state, character_id):
+        return f"{character['name']} has nothing more to add."
+    conversations = sum(
+        1 for event in state.event_history.snapshot()
+        if event.event_type == "character_conversation"
+        and event.details.get("character_id") == character_id
+    )
+    lines = character["lines"]
+    return lines[conversations % len(lines)]
+
+
+def character_line(
+    raw_text: str, character_id: str, state: GameState, ai_manager: AIManager | None
+) -> DialogueOutcome:
+    """One validated line for the character: the AI's if it passes, else a designer line."""
+    if ai_manager is None or not callable(getattr(ai_manager, "reply", None)):
+        return DialogueOutcome(designer_line(character_id, state), "designer")
+    try:
+        reply = ai_manager.reply(dialogue_request(raw_text, character_id, state))
+    except AIUnavailableError:
+        return DialogueOutcome(designer_line(character_id, state), "designer", "AI unavailable")
+    cleaned = DialogueReply(clean_line(reply.line, character_id), reply.shares)
+    reason = blocked_reason(cleaned, character_id, state)
+    if reason is not None:
+        return DialogueOutcome(designer_line(character_id, state), "designer", reason)
+    return DialogueOutcome(cleaned.line, "ai")

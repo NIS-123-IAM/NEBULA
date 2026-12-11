@@ -94,6 +94,8 @@ CHARACTERS = {
         ),
         # Said when confronted with nothing that moves the story.
         "pressed_line": "If you find something, tell me. I can't organize a search on rumours.",
+        # She never guesses about people (story: Mara Vale).
+        "never_says": ("guilty", "culprit", "is lying", "is hiding", "did it"),
     },
     "sami_reed": {
         "name": "Sami Reed",
@@ -118,6 +120,13 @@ CHARACTERS = {
         "reactions": {"clinic_log": "I didn't tear anything. I swear."},
         # Said when confronted with nothing that moves the story.
         "pressed_line": "Why does everyone keep asking me?",
+        # Sami never lies about Voss: he didn't see him leave, and tore nothing.
+        "never_says": (
+            "saw him leave", "saw him go", "saw him walk", "saw where", "i saw him",
+            "he left alone", "i tore", "heard nothing", "didn't hear anything",
+            # Found in live probing: he heard the door and a bell, so these are lies.
+            "nothing unusual", "didn't hear", "did not hear", "no one came", "nobody came",
+        ),
     },
     "orin_bell": {
         "name": "Orin Bell",
@@ -138,6 +147,8 @@ CHARACTERS = {
             "Have you spoken to Sami? He was at the clinic all night.",
             "I'd help more if I could. The data simply isn't clear.",
         ),
+        # His lines are his cover story, so they stop once he has confessed.
+        "lines_until": "orin_confession",
         # Confronted with too little evidence to confess, by how much he faces.
         "deflections": (
             (0, "I'm not sure what you're getting at. I've told you what I know."),
@@ -195,6 +206,62 @@ STORY_BEATS = {
         "path": "B",
     },
 }
+
+# Words that would give a secret away. A character's AI-written line may use a
+# secret's terms only once that character remembers knowledge with one of its
+# ``known_by`` labels, or, for ``until_open``, once a path has opened that place.
+# Names of open locations ("North Clinic", "Hilltop Observatory") are removed
+# before checking, so they never count as a term.
+SECRETS = (
+    {
+        "id": "voss_location",
+        "until_open": "relay_station",
+        "terms": (
+            "relay", "station", "ridge", "north", "northern", "northward", "hills", "hill",
+            "uphill", "bearing", "heading", "trapped", "ankle", "injured", "stranded",
+            "cabin", "tower", "mountain", "cliff", "path", "trail", "flooded", "stuck",
+            # Found in live probing: Orin hinted with directions and "high ground".
+            "east", "eastern", "west", "western", "south", "southern", "high ground",
+            "higher ground", "highlands", "upland", "past the observatory",
+            "beyond the observatory", "paths", "trails", "that way", "vantage", "up high",
+            "higher up", "abandoned", "wilderness",
+        ),
+    },
+    {
+        "id": "orin_trip",
+        "known_by": ("Orin Bell's confession",),
+        "terms": ("promise", "promised", "left him", "went with", "took him", "walked him", "tore"),
+    },
+    {
+        "id": "generator",
+        "known_by": ("Sami Reed's confession",),
+        "terms": (
+            "forgot", "fuel", "refuel", "refuelled", "refueled", "fill", "filled", "my fault",
+            "didn't mean to", "it was me",
+        ),
+    },
+    {
+        "id": "bell",
+        "known_by": ("Sami Reed's confession", "belled_key_ring"),
+        "terms": ("bell", "bells", "jingle", "jingled", "jingling", "keys", "key ring", "keyring"),
+    },
+    {
+        "id": "torn_log",
+        "known_by": ("clinic_log",),
+        "terms": ("torn", "tore", "tear", "ripped", "page"),
+    },
+    {
+        "id": "signal",
+        "known_by": ("observatory_signal", "Orin Bell's statement"),
+        "terms": ("signal", "signals", "receiver", "transmission", "reading came"),
+    },
+    {
+        # Only Voss, at the very end, says where the signal is from.
+        "id": "signal_origin",
+        "known_by": (),
+        "terms": ("earth", "alien", "aliens", "extraterrestrial", "outer space"),
+    },
+)
 
 # Beats are listed in path preference order: when several unlocking beats happened,
 # the ending uses the first one's path (story: Path A whenever Orin confessed).

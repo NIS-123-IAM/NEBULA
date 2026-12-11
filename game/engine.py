@@ -17,6 +17,7 @@ from game.content import (
     START_LOCATION,
     STORY_BEATS,
 )
+from game.dialogue import character_line
 from game.knowledge import CLUE_IDS
 from game.models import Action, ActionRecord, GameState
 from game.story import (
@@ -417,6 +418,34 @@ def classify_control_word(raw_text: str) -> str | None:
 
 
 _CONFRONT_VERBS = ("confront ", "accuse ")
+
+_CHARACTER_ALIASES = sorted(
+    (
+        (_normalize(alias), character_id)
+        for character_id, character in CHARACTERS.items()
+        for alias in (character["name"], *character["aliases"])
+    ),
+    key=lambda pair: -len(pair[0]),
+)
+
+
+def _addressed_character(raw_text: str) -> str | None:
+    """The character the player speaks to directly, or None.
+
+    "Sami, did you see him leave?", "ask Orin about the signal?" and "talk to Mara
+    about the storm" address one person. "Should I ask Sami?" does not.
+    """
+    lowered = raw_text.strip().lower()
+    text = _normalize(raw_text)
+    for alias, character_id in _CHARACTER_ALIASES:
+        name = re.escape(alias)
+        if re.match(rf"(?:(?:hey|hi|hello|excuse me)\s+)?{name}\s*[,:]\s*\S", lowered):
+            return character_id
+        if re.match(rf"(?:ask|question)\s+{name}\s+\S", text):
+            return character_id
+        if re.match(rf"(?:talk|speak)\s+(?:to|with)\s+{name}\s+about\s+\S", text):
+            return character_id
+    return None
 
 
 def _confront_item_phrase(raw_text: str) -> str | None:
@@ -1499,12 +1528,32 @@ def _record_interpretation(
     return record
 
 
-def _apply_interpretation(raw_text: str, action: Action, state: GameState) -> ActionRecord:
+def _statement_known(state: GameState, character_id: str) -> bool:
+    label = f"{CHARACTERS[character_id]['name']}'s statement"
+    return any(
+        item.kind == "claim" and item.source_character_id == character_id
+        and item.label == label and state.player_knows(item.knowledge_id)
+        for item in state.knowledge_items
+    )
+
+
+def _apply_interpretation(
+    raw_text: str, action: Action, state: GameState, ai_manager: AIManager | None = None
+) -> ActionRecord:
     action = _canonicalize_action(action)
     validation = validate_action(action, state)
     draft = _draft_world_state(state)
+    repeat_talk = (
+        validation.allowed and action.kind == "talk" and _statement_known(state, action.target)
+    )
     story_lines = _apply_validated_action(action, draft) if validation.allowed else []
-    response = "\n".join((generate_story_response(action, validation, draft), *story_lines))
+    if repeat_talk:
+        # The statement was already heard. A story beat speaks for itself; otherwise
+        # the character answers with a validated AI line or a designer line.
+        lines = story_lines or [character_line(raw_text, action.target, draft, ai_manager).line]
+        response = "\n".join(lines)
+    else:
+        response = "\n".join((generate_story_response(action, validation, draft), *story_lines))
     record_text = raw_text
     if action.raw_text != raw_text:
         record_text = action.raw_text
@@ -1572,6 +1621,13 @@ def process_action(
             CASE_SOLVED_REPLY,
             state,
         )
+
+    addressed = _addressed_character(raw_text)
+    if addressed is not None and clarification is None:
+        # Words spoken to a character are conversation, even as a question: the
+        # only effect is talking to that person, so the question rule (which keeps
+        # commands phrased as questions from acting) does not block them.
+        return _apply_interpretation(raw_text, Action(raw_text, "talk", addressed), state, ai_manager)
 
     if is_route_question(raw_text):
         target, answer = _route_answer(raw_text, state)
@@ -1643,7 +1699,7 @@ def process_action(
         # Don't let the single-step parser consume the first part of a compound request.
         action = Action(raw_text, "unknown")
     if action.kind != "unknown":
-        return _apply_interpretation(raw_text, action, state)
+        return _apply_interpretation(raw_text, action, state, ai_manager)
 
     result = None
     if ai_manager is not None:

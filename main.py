@@ -38,7 +38,11 @@ def setup_ai() -> AIManager | None:
         model_manager = OllamaModelManager(config)
         installed = model_manager.ensure_model(progress=_show_model_progress)
         print(f"\nLocal AI ready ({installed.name}, {installed.digest}).")
-        return AIManager(OllamaProvider(config.model, base_url=config.base_url))
+        return AIManager(
+            OllamaProvider(config.model, base_url=config.base_url),
+            # A character's line can take a moment; the next print overwrites this.
+            on_reply_start=lambda: print("…", end="\r", flush=True),
+        )
     except KeyboardInterrupt:
         print("\nLocal model setup interrupted; it can resume next launch. Using deterministic commands.")
         return None
