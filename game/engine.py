@@ -1862,6 +1862,71 @@ def process_action(
         _TYPED_TEXT.reset(token)
 
 
+# Actions a game screen may send from a click instead of typed text.
+CLICK_KINDS = ("move", "look", "investigate", "talk")
+
+
+class InvalidClick(ValueError):
+    """A click names an unknown action, or a place or person the player can't name."""
+
+
+def check_click(kind: str, target: str | None, state: GameState) -> None:
+    """Reject a malformed click before anything is recorded.
+
+    Only shape is checked here: an unknown kind or ID, or a locked place, which
+    is refused as unknown so its existence is never confirmed. Whether the action
+    is possible (a route, a person being here) is decided by validate_action.
+    """
+    if kind not in CLICK_KINDS:
+        raise InvalidClick(f"Unknown action {kind!r}.")
+    if kind == "move":
+        if not isinstance(target, str) or target not in open_locations(state):
+            raise InvalidClick("Unknown location.")
+    elif kind == "talk":
+        if not isinstance(target, str) or target not in CHARACTERS:
+            raise InvalidClick("Unknown character.")
+    elif target is not None:
+        raise InvalidClick(f"The {kind} action takes no target.")
+
+
+def click_wording(kind: str, target: str | None) -> str:
+    """The plain command a click stands for, built from content names only."""
+    if kind == "move":
+        return f"go to {LOCATIONS[target]['name']}"
+    if kind == "talk":
+        return f"talk to {CHARACTERS[target]['name']}"
+    return "look around" if kind == "look" else "investigate"
+
+
+CLICK_PREFIX = "[click] "
+
+
+def process_click(
+    kind: str, target: str | None, state: GameState, ai_manager: AIManager | None = None
+) -> ActionRecord:
+    """Apply a click through the same validation and commit path as typed commands.
+
+    The history records the click itself ("[click] go to North Clinic") as raw
+    input, never words the player didn't type; the command it stands for is kept
+    as interpreted_text. Raises InvalidClick, with nothing recorded, for a bad click.
+    """
+    check_click(kind, target, state)
+    wording = click_wording(kind, target)
+    token = _TYPED_TEXT.set(CLICK_PREFIX + wording)
+    try:
+        if case_solved(state):
+            return _record_interpretation(
+                wording,
+                Action(wording, "unknown"),
+                Validation(False, "The case is solved."),
+                CASE_SOLVED_REPLY,
+                state,
+            )
+        return _apply_interpretation(wording, Action(wording, kind, target), state, ai_manager)
+    finally:
+        _TYPED_TEXT.reset(token)
+
+
 def _process_action(
     raw_text: str,
     state: GameState,

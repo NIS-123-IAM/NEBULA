@@ -10,9 +10,11 @@ from game.ai.manager import AIManager
 from game.engine import (
     NEGATION_QUESTION,
     _correct_verb_typo,
+    check_click,
     classify_control_word,
     is_standalone_question,
     process_action,
+    process_click,
 )
 from game.hints import HintTracker
 from game.models import GameState
@@ -65,7 +67,30 @@ class InputSession:
 
     def handle(self, raw_text: str) -> SessionOutput:
         self._played = False
-        output = self._handle(raw_text)
+        return self._with_hint(self._handle(raw_text))
+
+    def handle_click(self, kind: str, target: str | None = None) -> SessionOutput:
+        """A click from a game screen: the same engine path as the typed command.
+
+        A malformed click raises InvalidClick before anything changes, including
+        a pending question. A valid click drops any pending question, as a new
+        typed command would.
+        """
+        check_click(kind, target, self.state)
+        self.pending = None
+        self.confirming_new_game = False
+        self._played = True
+        record = process_click(kind, target, self.state, self.ai_manager)
+        return self._with_hint(SessionOutput(record.response, save=True))
+
+    @property
+    def awaiting(self) -> str | None:
+        """What a typed answer would answer: 'new_game', 'clarification' or nothing."""
+        if self.confirming_new_game:
+            return "new_game"
+        return "clarification" if self.pending is not None else None
+
+    def _with_hint(self, output: SessionOutput) -> SessionOutput:
         # Only inputs the game acted on count toward a hint; control words don't.
         if not self._played or output.text is None:
             return output

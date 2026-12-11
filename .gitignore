@@ -5,3 +5,9 @@ __pycache__/
 
 # Personal gameplay saves; keep the directory placeholder tracked
 /saves/*.json
+
+# Lock file that keeps two game processes from writing the same save
+/saves/*.lock
+
+# Godot editor cache (project.godot and .uid files are committed)
+/godot/.godot/
