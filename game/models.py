@@ -12,6 +12,8 @@ SUPPORTED_EVENT_TYPES = frozenset(
     {
         "player_moved", "character_conversation", "clue_discovered", "event_completed",
         "information_shared", "information_corrected",
+        # Story progress (Milestone 3.3, save schema 4).
+        "story_beat", "location_unlocked", "case_solved",
     }
 )
 

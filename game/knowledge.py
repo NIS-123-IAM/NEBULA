@@ -7,7 +7,11 @@ from uuid import uuid4
 
 from game.content import CHARACTERS, LOCATIONS
 
-CLUE_IDS = frozenset(location["clue_id"] for location in LOCATIONS.values())
+# Clues found by investigating, and details noticed by looking around.
+CLUE_IDS = frozenset(
+    {location["clue_id"] for location in LOCATIONS.values() if location["clue_id"]}
+    | {detail["id"] for location in LOCATIONS.values() for detail in location["details"]}
+)
 
 LearningMethod = Literal["witnessed", "participated", "informed", "independently_discovered"]
 KnowledgeKind = Literal["fact", "claim"]
@@ -68,7 +72,9 @@ class KnowledgeItem:
         return cls(**data)
 
 
-_NON_KNOWLEDGE_EVENTS = frozenset({"player_moved", "information_shared"})
+_NON_KNOWLEDGE_EVENTS = frozenset(
+    {"player_moved", "information_shared", "location_unlocked", "case_solved"}
+)
 
 
 def check_knowledge_source(item: KnowledgeItem, event) -> None:
@@ -93,6 +99,10 @@ def check_knowledge_source(item: KnowledgeItem, event) -> None:
         item.kind != "claim" or item.source_character_id not in event.character_ids
     ):
         raise ValueError("A conversation supports only a claim by a character who took part.")
+    if event_type == "story_beat" and (
+        item.kind != "claim" or item.source_character_id not in event.character_ids
+    ):
+        raise ValueError("A story beat supports only a claim by the character who spoke it.")
     if item.corrects_knowledge_id is not None and event_type != "information_corrected":
         raise ValueError("A correction must come from an information_corrected event.")
 

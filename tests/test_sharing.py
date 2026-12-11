@@ -2,6 +2,7 @@
 
 import unittest
 
+from tests.content_sets import SEARCHABLE
 from game.ai.contracts import ActionProposal, Interpretation
 from game.content import CHARACTERS, LOCATIONS
 from game.engine import GENERAL_FALLBACK, NOTHING_SHARED, QUESTION_REPLY, process_action
@@ -46,7 +47,7 @@ class ShareProposalManager:
 
 def state_knowing_every_clue():
     state = new_game_state()
-    for location_id in LOCATIONS:
+    for location_id in SEARCHABLE:
         state.player_location = location_id
         record = process_action("investigate", state)
         assert record.accepted, record.reason
@@ -62,7 +63,7 @@ def world_snapshot(state) -> dict:
 def share_cases():
     """Every character paired with every clue the player can learn, by label."""
     for character_id, character in CHARACTERS.items():
-        for location in LOCATIONS.values():
+        for location in SEARCHABLE.values():
             yield character_id, character["name"], location["clue_id"]
 
 

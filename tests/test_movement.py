@@ -7,6 +7,7 @@ all get the same world-rule answer.
 
 import unittest
 
+from tests.content_sets import OPEN_AT_START, open_connections_at_start
 from game.ai.contracts import ActionProposal, Interpretation
 from game.content import LOCATIONS
 from game.engine import apply_action, process_action, validate_action
@@ -38,9 +39,9 @@ def world_snapshot(state: GameState) -> dict:
 def unconnected_pairs() -> list[tuple[str, str]]:
     return [
         (origin, target)
-        for origin in LOCATIONS
-        for target in LOCATIONS
-        if target != origin and target not in LOCATIONS[origin]["connections"]
+        for origin in OPEN_AT_START
+        for target in OPEN_AT_START
+        if target != origin and target not in open_connections_at_start(origin)
     ]
 
 
@@ -91,8 +92,8 @@ class AlreadyAtLocationTests(unittest.TestCase):
 
 class RouteTests(unittest.TestCase):
     def test_every_connected_location_is_reachable_from_every_location(self) -> None:
-        for origin, location in LOCATIONS.items():
-            for target in location["connections"]:
+        for origin in OPEN_AT_START:
+            for target in open_connections_at_start(origin):
                 with self.subTest(origin=origin, target=target):
                     state = state_at(origin)
                     record = process_action(f"go to {LOCATIONS[target]['name']}", state)
@@ -115,7 +116,7 @@ class RouteTests(unittest.TestCase):
                 record = process_action(f"go to {LOCATIONS[target]['name']}", state)
                 self.assertFalse(record.accepted)
                 reachable = ", ".join(
-                    LOCATIONS[place]["name"] for place in LOCATIONS[origin]["connections"]
+                    LOCATIONS[place]["name"] for place in open_connections_at_start(origin)
                 )
                 self.assertEqual(
                     record.reason,

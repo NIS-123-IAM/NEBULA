@@ -328,7 +328,7 @@ class CharacterMemoryPersistenceTests(unittest.TestCase):
             path = Path(temp_dir) / "save.json"
             save_game(state, path)
             saved = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(saved["schema_version"], 3)
+            self.assertEqual(saved["schema_version"], 4)
             loaded = load_game(path)
             self.assertEqual(loaded.to_dict(), state.to_dict())
 

@@ -7,8 +7,17 @@ from dataclasses import dataclass
 
 from game.ai.contracts import AIRequest, AIUnavailableError, ActionProposal, Interpretation
 from game.ai.manager import AIManager
-from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, OBJECTIVE, START_LOCATION
+from game.content import (
+    CHARACTERS,
+    LOCATIONS,
+    MISSING_PERSON,
+    OBJECTIVE,
+    START_LOCATION,
+    STORY_BEATS,
+)
+from game.knowledge import CLUE_IDS
 from game.models import Action, ActionRecord, GameState
+from game.story import beat_happened, is_location_open, open_connections, open_locations
 from game.state import (
     character_memory_context,
     create_event,
@@ -83,9 +92,9 @@ def _canonicalize_interpretation(result: Interpretation) -> Interpretation:
     return Interpretation(result.status, result.kind, target, result.question, actions)
 
 
-def _no_route_reason(origin: str, target: str) -> str:
+def _no_route_reason(origin: str, target: str, state: GameState | None = None) -> str:
     """Explain a missing direct route and list the places reachable from here."""
-    reachable = ", ".join(LOCATIONS[place]["name"] for place in LOCATIONS[origin]["connections"])
+    reachable = ", ".join(LOCATIONS[place]["name"] for place in open_connections(state, origin))
     message = (
         f"There is no direct route to {LOCATIONS[target]['name']} "
         f"from {LOCATIONS[origin]['name']}."
@@ -95,11 +104,12 @@ def _no_route_reason(origin: str, target: str) -> str:
     return f"{message} There are no routes out of here."
 
 
-def shortest_route(origin: str, target: str) -> tuple[str, ...] | None:
+def shortest_route(origin: str, target: str, state: GameState | None = None) -> tuple[str, ...] | None:
     """Return the locations to travel through after origin, ending at target.
 
-    A breadth-first search over the connections in game/content.py; returns an
-    empty tuple when origin is target and None when no route exists.
+    A breadth-first search over the open connections in game/content.py (locked
+    places count only once ``state`` records their unlock); returns an empty
+    tuple when origin is target and None when no route exists.
     """
     if origin not in LOCATIONS or target not in LOCATIONS:
         return None
@@ -109,7 +119,7 @@ def shortest_route(origin: str, target: str) -> tuple[str, ...] | None:
         current = queue.pop(0)
         if current == target:
             break
-        for neighbour in LOCATIONS[current]["connections"]:
+        for neighbour in open_connections(state, current):
             if neighbour not in previous:
                 previous[neighbour] = current
                 queue.append(neighbour)
@@ -155,8 +165,11 @@ def _route_answer(raw_text: str, state: GameState) -> tuple[str | None, str]:
                 "I don't know which place you mean. Name it, for example "
                 "'how do I get to North Clinic?'"
             )
+    if not is_location_open(state, target):
+        # A locked place is never described or routed to before it opens.
+        return None, LOCATIONS[target]["locked_message"]
     name = LOCATIONS[target]["name"]
-    route = shortest_route(state.player_location, target)
+    route = shortest_route(state.player_location, target, state)
     if route == ():
         return target, f"You're already at {name}."
     if route is None:
@@ -417,8 +430,11 @@ def validate_action(action: Action, state: GameState) -> Validation:
         # of itself, and the check must not depend on how the move was requested.
         if target == state.player_location:
             return Validation(False, f"You're already at {LOCATIONS[target]['name']}.")
-        if target not in LOCATIONS[state.player_location]["connections"]:
-            return Validation(False, _no_route_reason(state.player_location, target))
+        if not is_location_open(state, target):
+            # Checked before routes, so a locked place's connections are never hinted at.
+            return Validation(False, LOCATIONS[target]["locked_message"])
+        if target not in open_connections(state, state.player_location):
+            return Validation(False, _no_route_reason(state.player_location, target, state))
         return Validation(True, "The route is open.")
 
     if action.kind == "talk":
@@ -433,6 +449,8 @@ def validate_action(action: Action, state: GameState) -> Validation:
 
     if action.kind == "investigate":
         clue_id = LOCATIONS[state.player_location]["clue_id"]
+        if clue_id is None:
+            return Validation(False, "There's nothing more to find here.")
         # Player knowledge, not discovered_clues, decides: saves from before
         # Milestone 3.2 list clues the player never received as knowledge.
         if _player_knows_clue(state, clue_id):
@@ -478,6 +496,29 @@ def _player_knows_clue(state: GameState, clue_id: str) -> bool:
     )
 
 
+def _player_discovers(state: GameState, clue_id: str, text: str) -> None:
+    """Record the player discovering one clue or detail, once, through a discovery event."""
+    if _player_knows_clue(state, clue_id):
+        return
+    location = LOCATIONS[state.player_location]
+    discover_clue(state, clue_id)
+    dedupe_key = f"clue_discovered:{clue_id}"
+    if any(event.dedupe_key == dedupe_key for event in state.event_history.snapshot()):
+        # A schema 2 save recorded this discovery before knowledge existed,
+        # and its knowledge is not migrated. History is never rewritten, so
+        # learning the clue now is its own one-time event.
+        dedupe_key = f"clue_discovered:{clue_id}:learned"
+    event = create_event(
+        state,
+        event_type="clue_discovered",
+        description=f"The player discovered a clue at {location['name']}.",
+        location_id=state.player_location,
+        details={"clue_id": clue_id, "clue_content": text},
+        dedupe_key=dedupe_key,
+    )
+    _record_event_knowledge(state, event, content=text, kind="fact", label=clue_id, player_knows=True)
+
+
 def _apply_validated_action(action: Action, state: GameState) -> None:
     """Apply effects to a transaction draft after its caller validated the action."""
     if action.kind == "move":
@@ -505,12 +546,15 @@ def _apply_validated_action(action: Action, state: GameState) -> None:
                 details={"character_id": action.target, "statement": character["dialogue"]},
             )
         record_event(state, event)
+        label = f"{character['name']}'s statement"
+        # Matched by speaker and label, not exact wording, so saves made before the
+        # story text was updated reuse their statement instead of duplicating it.
         knowledge = next(
             (
                 item for item in state.knowledge_items
                 if item.kind == "claim"
                 and item.source_character_id == action.target
-                and item.content == character["dialogue"]
+                and item.label == label
             ),
             None,
         )
@@ -520,7 +564,7 @@ def _apply_validated_action(action: Action, state: GameState) -> None:
                 event_id=event.event_id,
                 content=character["dialogue"],
                 kind="claim",
-                label=f"{character['name']}'s statement",
+                label=label,
                 source_character_id=action.target,
             )
         grant_player_knowledge(state, knowledge.knowledge_id)
@@ -537,31 +581,11 @@ def _apply_validated_action(action: Action, state: GameState) -> None:
             )
     elif action.kind == "investigate":
         location = LOCATIONS[state.player_location]
-        clue_id = location["clue_id"]
-        if not _player_knows_clue(state, clue_id):
-            discover_clue(state, clue_id)
-            dedupe_key = f"clue_discovered:{clue_id}"
-            if any(event.dedupe_key == dedupe_key for event in state.event_history.snapshot()):
-                # A schema 2 save recorded this discovery before knowledge existed,
-                # and its knowledge is not migrated. History is never rewritten, so
-                # learning the clue now is its own one-time event.
-                dedupe_key = f"clue_discovered:{clue_id}:learned"
-            event = create_event(
-                    state,
-                    event_type="clue_discovered",
-                    description=f"The player discovered a clue at {location['name']}.",
-                    location_id=state.player_location,
-                    details={"clue_id": clue_id, "clue_content": location["clue_text"]},
-                    dedupe_key=dedupe_key,
-                )
-            _record_event_knowledge(
-                state,
-                event,
-                content=location["clue_text"],
-                kind="fact",
-                label=clue_id,
-                player_knows=True,
-            )
+        _player_discovers(state, location["clue_id"], location["clue_text"])
+    elif action.kind == "look":
+        # Details such as the observatory's belled key ring are noticed by looking.
+        for detail in LOCATIONS[state.player_location]["details"]:
+            _player_discovers(state, detail["id"], detail["text"])
     elif action.kind == "inform":
         item = state._knowledge_base.get(action.knowledge_id or "")
         # validate_action guarantees the recipient, source and permission.
@@ -672,6 +696,61 @@ def record_knowledge_event(
     return item.knowledge_id
 
 
+def _record_story_beat(state: GameState, beat_id: str):
+    """Record one designer-written story beat on a draft; returns its claim, or None if done.
+
+    The beat's text becomes a claim by its character: a ``story_beat`` event with
+    the speaker as participant, a knowledge item the player is told, and the
+    speaker's own "participated" memory. A beat that unlocks a location also
+    records a one-time ``location_unlocked`` event with its path.
+    """
+    beat = STORY_BEATS[beat_id]
+    if beat_happened(state, beat_id):
+        return None
+    character_id = beat["character_id"]
+    character = CHARACTERS[character_id]
+    event = create_event(
+        state,
+        event_type="story_beat",
+        description=f"{character['name']}: {beat['label']}.",
+        character_ids=(character_id,),
+        location_id=character["location"],
+        details={"beat_id": beat_id, "character_id": character_id},
+        dedupe_key=f"story_beat:{beat_id}",
+    )
+    item = _record_event_knowledge(
+        state,
+        event,
+        content=beat["text"],
+        kind="claim",
+        label=beat["label"],
+        source_character_id=character_id,
+        player_knows=True,
+    )
+    location_id = beat.get("unlocks")
+    if location_id and not is_location_open(state, location_id):
+        record_event(
+            state,
+            create_event(
+                state,
+                event_type="location_unlocked",
+                description=f"The way to {LOCATIONS[location_id]['name']} is now known.",
+                location_id=location_id,
+                details={"location_id": location_id, "path": beat["path"], "beat_id": beat_id},
+                dedupe_key=f"location_unlocked:{location_id}",
+            ),
+        )
+    return item
+
+
+def record_story_beat(state: GameState, beat_id: str) -> str | None:
+    """Atomically record a story beat (Python-decided); returns the claim's knowledge ID."""
+    draft = _draft_world_state(state)
+    item = _record_story_beat(draft, beat_id)
+    _commit_world_state(state, draft)
+    return item.knowledge_id if item else None
+
+
 def record_independent_discovery(
     state: GameState,
     *,
@@ -714,6 +793,14 @@ def record_independent_discovery(
     return item.knowledge_id
 
 
+def _look_text(location_id: str, with_details: bool = True) -> str:
+    location = LOCATIONS[location_id]
+    parts = [f"{location['name']}: {location['description']}"]
+    if with_details:
+        parts.extend(detail["text"] for detail in location["details"])
+    return " ".join(parts)
+
+
 def generate_story_response(action: Action, validation: Validation, state: GameState) -> str:
     """Produce deterministic narrative text without changing game state."""
     if not validation.allowed:
@@ -724,8 +811,7 @@ def generate_story_response(action: Action, validation: Validation, state: GameS
     if action.kind == "talk":
         return CHARACTERS[action.target]["dialogue"]
     if action.kind == "look":
-        location = LOCATIONS[state.player_location]
-        return f"{location['name']}: {location['description']}"
+        return _look_text(state.player_location)
     if action.kind == "investigate":
         location = LOCATIONS[state.player_location]
         return location["clue_text"]
@@ -747,6 +833,7 @@ def _ai_request(raw_text: str, state: GameState, clarification: str | None = Non
                 "aliases": list(item["aliases"]),
             }
             for location_id, item in LOCATIONS.items()
+            if location_id in open_locations(state)
         ],
         "characters": [
             {
@@ -761,8 +848,7 @@ def _ai_request(raw_text: str, state: GameState, clarification: str | None = Non
         # Only clues the player actually knows: saves from before Milestone 3.2
         # list discovered clues that were never received as knowledge.
         "discovered_clues": [
-            location["clue_id"] for location in LOCATIONS.values()
-            if _player_knows_clue(state, location["clue_id"])
+            clue_id for clue_id in sorted(CLUE_IDS) if _player_knows_clue(state, clue_id)
         ],
         "player_knowledge": [
             {
@@ -1256,12 +1342,21 @@ def process_action(
         clarification is not None and is_question_or_hypothetical(clarification)
     ):
         # Questions and hypotheticals never execute an action of any kind, on any
-        # path. Looking around changes nothing, so "where am I" still answers.
-        if clarification is not None or interpret_action(raw_text).kind != "look":
-            reply = NOTHING_SHARED if _mentions_sharing(raw_text) else QUESTION_REPLY
+        # path. "Where am I?" still describes the place, but notices no details:
+        # looking around can record a discovery, and a question must not.
+        if clarification is None and interpret_action(raw_text).kind == "look":
+            description = _look_text(state.player_location, with_details=False)
             return _record_interpretation(
-                raw_text, Action(raw_text, "unknown"), Validation(False, reply), reply, state
+                raw_text,
+                Action(raw_text, "look"),
+                Validation(True, "Description only; no world state was changed."),
+                description,
+                state,
             )
+        reply = NOTHING_SHARED if _mentions_sharing(raw_text) else QUESTION_REPLY
+        return _record_interpretation(
+            raw_text, Action(raw_text, "unknown"), Validation(False, reply), reply, state
+        )
 
     information_fallback = _information_fallback(raw_text, state, clarification)
     if isinstance(information_fallback, str):

@@ -2,6 +2,7 @@
 
 import unittest
 
+from tests.content_sets import OPEN_AT_START, SEARCHABLE, open_connections_at_start
 from game.ai.contracts import ActionProposal, Interpretation
 from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON
 from game.engine import (
@@ -89,7 +90,7 @@ class UnknownItemTests(unittest.TestCase):
 
     def test_sharing_an_unknown_item_is_answered_deterministically(self) -> None:
         for character_id, character in CHARACTERS.items():
-            for location in LOCATIONS.values():
+            for location in SEARCHABLE.values():
                 item = location["clue_id"].replace("_", " ")
                 for template in self.PHRASES:
                     text = template.format(name=character["name"].split()[0], item=item)
@@ -173,7 +174,7 @@ class EchoSuppressionTests(unittest.TestCase):
 
 class ShortItemNameTests(unittest.TestCase):
     def test_short_name_matching_one_known_item_shares_it(self) -> None:
-        for location_id, location in LOCATIONS.items():
+        for location_id, location in SEARCHABLE.items():
             short = location["clue_id"].split("_")[-1]
             for character_id, character in CHARACTERS.items():
                 with self.subTest(item=short, character=character_id):
@@ -225,8 +226,8 @@ class QuestionsNeverActTests(unittest.TestCase):
     }
 
     def test_questions_never_change_world_state_on_any_path(self) -> None:
-        for location_id in LOCATIONS:
-            place = next(LOCATIONS[c]["aliases"][0] for c in LOCATIONS[location_id]["connections"])
+        for location_id in OPEN_AT_START:
+            place = next(LOCATIONS[c]["aliases"][0] for c in open_connections_at_start(location_id))
             person = next(c["name"] for c in CHARACTERS.values() if c["location"] == location_id)
             for kind, templates in self.QUESTIONS.items():
                 proposal = {

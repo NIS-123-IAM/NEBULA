@@ -8,6 +8,7 @@ from game.ai.ollama_provider import OllamaProvider
 from game.content import CHARACTERS, LOCATIONS, OBJECTIVE, OPENING
 from game.session import HELP_TEXT, InputSession
 from game.state import new_game_state
+from game.story import open_locations
 from game.state_store import load_game, save_game
 
 SAVE_PATH = Path(__file__).parent / "saves" / "game_state.json"
@@ -67,7 +68,7 @@ def main() -> None:
         print(f"You resume your search in {LOCATIONS[state.player_location]['name']}.")
     else:
         print(OPENING)
-    print("Locations:", ", ".join(location["name"] for location in LOCATIONS.values()))
+    print("Locations:", ", ".join(LOCATIONS[place]["name"] for place in open_locations(state)))
     print("Characters:", ", ".join(person["name"] for person in CHARACTERS.values()))
     show_help()
     session = InputSession(state, setup_ai())

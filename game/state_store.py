@@ -8,7 +8,9 @@ from typing import Any
 
 from game.models import GameState
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+# Schema 3 has the same fields; schema 4 adds story event types only.
+STRICT_VERSIONS = (3, 4)
 
 
 def save_game(state: GameState, path: str | Path) -> None:
@@ -37,7 +39,7 @@ def save_game(state: GameState, path: str | Path) -> None:
             os.unlink(temp_path)
 
 
-# Every field a schema 3 save must contain, with its JSON type.
+# Every field a schema 3 or 4 save must contain, with its JSON type.
 V3_REQUIRED_FIELDS: dict[str, type] = {
     "player_location": str,
     "discovered_clues": list,
@@ -52,11 +54,11 @@ V3_REQUIRED_FIELDS: dict[str, type] = {
 V3_ONLY_FIELDS = ("knowledge_items", "player_knowledge_ids", "character_memories")
 
 
-def _check_v3_fields(state_data: dict[str, Any]) -> None:
+def _check_v3_fields(state_data: dict[str, Any], version: int = SCHEMA_VERSION) -> None:
     missing = [name for name in V3_REQUIRED_FIELDS if name not in state_data]
     if missing:
         raise ValueError(
-            f"Schema {SCHEMA_VERSION} save is missing required field(s): {', '.join(missing)}."
+            f"Schema {version} save is missing required field(s): {', '.join(missing)}."
         )
     wrong = [
         f"{name} (expected {expected.__name__})"
@@ -64,7 +66,7 @@ def _check_v3_fields(state_data: dict[str, Any]) -> None:
         if not isinstance(state_data[name], expected)
     ]
     if wrong:
-        raise ValueError(f"Schema {SCHEMA_VERSION} save has fields of the wrong type: {', '.join(wrong)}.")
+        raise ValueError(f"Schema {version} save has fields of the wrong type: {', '.join(wrong)}.")
 
 
 def load_game(path: str | Path) -> GameState:
@@ -73,15 +75,17 @@ def load_game(path: str | Path) -> GameState:
     if not isinstance(payload, dict):
         raise ValueError("Save file must contain a JSON object.")
     version = payload.get("schema_version")
-    if type(version) is not int or version not in (1, 2, SCHEMA_VERSION):
+    if type(version) is not int or version not in (1, 2, *STRICT_VERSIONS):
         raise ValueError(
-            f"Unsupported save schema version {version!r}; expected 1, 2, or {SCHEMA_VERSION}."
+            f"Unsupported save schema version {version!r}; expected 1, 2, 3 or {SCHEMA_VERSION}."
         )
     if not isinstance(payload.get("state"), dict):
         raise ValueError("Save file is missing its state object.")
     state_data = dict(payload["state"])
-    if version == SCHEMA_VERSION:
-        _check_v3_fields(state_data)
+    if version in STRICT_VERSIONS:
+        # Schema 3 migrates to 4 in memory with nothing to add: story progress lives
+        # only in new event types, which a schema 3 save simply does not contain.
+        _check_v3_fields(state_data, version)
         return GameState.from_dict(state_data)
 
     # Migrate only in memory. The original save is not rewritten by loading it.

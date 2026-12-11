@@ -142,7 +142,7 @@ class EventPersistenceTests(unittest.TestCase):
             save_game(state, path)
             saved = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(saved["schema_version"], SCHEMA_VERSION)
-            self.assertEqual(SCHEMA_VERSION, 3)
+            self.assertEqual(SCHEMA_VERSION, 4)  # Milestone 3.3 story events
             loaded = load_game(path)
             self.assertEqual(loaded.to_dict(), state.to_dict())
             self.assertEqual(
@@ -176,7 +176,7 @@ class EventPersistenceTests(unittest.TestCase):
             self.assertEqual(loaded.event_history.snapshot(), ())
             save_game(loaded, path)
             migrated = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(migrated["schema_version"], 3)
+            self.assertEqual(migrated["schema_version"], 4)
             self.assertEqual(migrated["state"]["completed_events"], ["old_event_id"])
             self.assertEqual(migrated["state"]["event_history"], [])
 
