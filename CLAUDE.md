@@ -37,3 +37,7 @@ git diff --check                    # whitespace check after every change
 The model (default `llama3.2:3b`) is set in `config/ai.json`. Without Ollama the game falls back to deterministic commands.
 
 Full context, story and roadmap: see NEBULA-project-context.md.
+
+## Story source of truth
+
+NEBULA-story.md is the source of truth for the Lumen story: the truth of what happened, characters and their lines, locations, clues, story beats, hints, the ending and the rules for the AI director. Story content in `game/content.py` must match it; change the story file first, then the data. Code never hardcodes story content.
