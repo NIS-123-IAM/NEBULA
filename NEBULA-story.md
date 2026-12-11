@@ -50,7 +50,7 @@ Sami looks guilty on purpose, but everything he says about Voss is true.
 - **Lines:** defensive and a little rehearsed. "I already told everyone. I don't remember him leaving." / "Why does everyone keep asking me?"
 - **When the torn log comes up:** visibly upset. "I didn't tear anything. I swear."
 - **His secret:** "The generator. I forgot to fill it. If the lights had been on, maybe someone would have seen what happened to him."
-- **Unlock:** he confesses when the player earns his trust (talks to him calmly more than once) or confronts him with the torn log. After confessing, he adds: "I was in the back room the whole time. But I heard the front door. And a little bell, like keys."
+- **Unlock:** he confesses when the player earns his trust (talks to him calmly three times) or confronts him with the torn log. After confessing, he adds: "I was in the back room the whole time. But I heard the front door. And a little bell, like keys."
 
 ### Orin Bell (the hidden truth)
 
@@ -73,6 +73,14 @@ These lines give each character variety when the AI is off or its line is blocke
 | Orin Bell | "Storms do strange things to the receiver. Most of what it hears is noise." / "Elian loved a mystery. I hope he's just sheltering somewhere." / "Have you spoken to Sami? He was at the clinic all night." / "I'd help more if I could. The data simply isn't clear." |
 | Orin, confronted with 0 or 1 pieces of evidence | "I'm not sure what you're getting at. I've told you what I know." |
 | Orin, confronted with 2 pieces of evidence | (quieter) "That's... a coincidence. A lot of things happened that night." |
+
+When an AI-written line is blocked, the character says their "unsure" line instead:
+
+| Character | Unsure line |
+| --- | --- |
+| Mara Vale | "I only deal in what I've seen." |
+| Sami Reed | "I... I don't know. I was in the back room." |
+| Orin Bell | "I'm afraid I can't help with that." |
 
 ### Dr. Elian Voss
 

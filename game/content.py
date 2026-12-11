@@ -94,8 +94,26 @@ CHARACTERS = {
         ),
         # Said when confronted with nothing that moves the story.
         "pressed_line": "If you find something, tell me. I can't organize a search on rumours.",
-        # She never guesses about people (story: Mara Vale).
-        "never_says": ("guilty", "culprit", "is lying", "is hiding", "did it"),
+        # Shown when her AI-written line is blocked (story: unsure lines).
+        "unsure_line": "I only deal in what I've seen.",
+        # What her AI lines must stay consistent with (from NEBULA-story.md).
+        "facts": (
+            "You are Lumen's town coordinator and have been checking on people since the storm.",
+            "You know Lumen well, including the town's old maps, but you never name places "
+            "you haven't been asked about.",
+            "Dr. Voss kept asking you about strange readings outside Lumen.",
+            "You stick to what you have seen. You never guess about people or accuse anyone.",
+        ),
+        # She never guesses about people (story: Mara Vale), and she knows the old maps.
+        "never_says": (
+            "guilty", "culprit", "is lying", "is hiding", "did it",
+            # Found in live probing: she denied knowing the old maps, or Lumen itself.
+            "no old maps", "dont have any old maps", "dont know anything about old maps",
+            "never been one for old maps", "never seen the old maps", "digital maps",
+            "never been to lumen",
+        ),
+        # Things she knows: a line naming one while denying knowledge is blocked.
+        "known_topics": ("map", "maps"),
     },
     "sami_reed": {
         "name": "Sami Reed",
@@ -120,12 +138,24 @@ CHARACTERS = {
         "reactions": {"clinic_log": "I didn't tear anything. I swear."},
         # Said when confronted with nothing that moves the story.
         "pressed_line": "Why does everyone keep asking me?",
+        "unsure_line": "I... I don't know. I was in the back room.",
+        "facts": (
+            "Dr. Voss arrived at the clinic at dusk and signed the visitor log.",
+            "When the storm cut the power, you spent the blackout in the back room with the generator.",
+            "You never saw Dr. Voss leave.",
+            "You never lie about Dr. Voss. If you don't know something, you say you don't know.",
+            "You are nervous and defensive, but everything you say is true.",
+        ),
         # Sami never lies about Voss: he didn't see him leave, and tore nothing.
         "never_says": (
             "saw him leave", "saw him go", "saw him walk", "saw where", "i saw him",
             "he left alone", "i tore", "heard nothing", "didn't hear anything",
             # Found in live probing: he heard the door and a bell, so these are lies.
             "nothing unusual", "didn't hear", "did not hear", "no one came", "nobody came",
+            # Found in live probing: he doesn't know Voss stayed, so these are lies too.
+            "he didn't leave", "he never left", "he was still here", "he stayed",
+            # He was alone in the back room.
+            "back room together", "he was with me", "with me in the back room",
         ),
     },
     "orin_bell": {
@@ -147,8 +177,18 @@ CHARACTERS = {
             "Have you spoken to Sami? He was at the clinic all night.",
             "I'd help more if I could. The data simply isn't clear.",
         ),
-        # His lines are his cover story, so they stop once he has confessed.
+        # His lines and cover facts are his cover story, so they stop once he has confessed.
         "lines_until": "orin_confession",
+        "unsure_line": "I'm afraid I can't help with that.",
+        "facts": (
+            "You keep the Hilltop Observatory and catalog every signal it receives.",
+            "You stay calm and polite and steer the talk toward Sami or the storm.",
+            "You never say where Dr. Voss is or what you did on the night of the storm.",
+        ),
+        "cover_facts": (
+            "Your cover story: a signal came in around the time Dr. Voss vanished, and its "
+            "source is unclear.",
+        ),
         # Confronted with too little evidence to confess, by how much he faces.
         "deflections": (
             (0, "I'm not sure what you're getting at. I've told you what I know."),
@@ -180,7 +220,7 @@ STORY_BEATS = {
             "But I heard the front door. And a little bell, like keys."
         ),
         # Either condition: earned trust, or confronted with the clinic log.
-        "trigger": {"calm_conversations": 2, "shown_any": ("clinic_log",)},
+        "trigger": {"calm_conversations": 3, "shown_any": ("clinic_log",)},
     },
     "orin_confession": {
         "character_id": "orin_bell",
@@ -224,6 +264,7 @@ SECRETS = (
             "east", "eastern", "west", "western", "south", "southern", "high ground",
             "higher ground", "highlands", "upland", "past the observatory",
             "beyond the observatory", "paths", "trails", "that way", "vantage", "up high",
+            "hilltop",
             "higher up", "abandoned", "wilderness",
         ),
     },

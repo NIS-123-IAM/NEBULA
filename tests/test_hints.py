@@ -157,6 +157,11 @@ class HintSafetyTests(unittest.TestCase):
                     for word in ("guilty", "culprit", "kidnap", "lied", "liar"):
                         self.assertNotIn(word, lowered)
                     self.assertNotIn(goal["name"].lower(), lowered)
+                    # As in dialogue validation, names of places the player can visit
+                    # ("Hilltop Observatory") are not secret terms.
+                    for location in LOCATIONS.values():
+                        if location is not goal:
+                            lowered = lowered.replace(location["name"].lower(), " ")
                     for term in LOCATION_TERMS:
                         self.assertIsNone(re.search(rf"\b{re.escape(term)}\b", lowered), term)
 

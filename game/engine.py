@@ -3,6 +3,7 @@
 import difflib
 import json
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from game.ai.contracts import AIRequest, AIUnavailableError, ActionProposal, Interpretation
@@ -1646,8 +1647,13 @@ def _record_interpretation(
     draft: GameState | None = None,
 ) -> ActionRecord:
     """Stage the action record on ``draft`` (or a fresh one) and commit everything together."""
+    typed = _TYPED_TEXT.get()
+    interpreted = None
+    if typed is not None and typed != raw_text:
+        raw_text, interpreted = typed, raw_text
     record = ActionRecord(
         raw_text=raw_text,
+        interpreted_text=interpreted,
         kind=action.kind,
         target=action.target,
         accepted=validation.allowed,
@@ -1727,6 +1733,11 @@ def _commit_world_state(state: GameState, draft: GameState) -> None:
     state._commit_world_from(draft)
 
 
+# What the player typed for the input being processed. Records keep it as raw_text;
+# a corrected wording the game acted on is kept separately as interpreted_text.
+_TYPED_TEXT: ContextVar[str | None] = ContextVar("typed_text", default=None)
+
+
 def process_action(
     raw_text: str,
     state: GameState,
@@ -1734,6 +1745,23 @@ def process_action(
     clarification: str | None = None,
 ) -> ActionRecord:
     """Interpret, validate, apply only allowed actions, and record every attempt."""
+    if _TYPED_TEXT.get() is not None:
+        # A corrected input processed again ("Did you mean Mara Vale?" -> yes):
+        # the outer call already knows what the player typed.
+        return _process_action(raw_text, state, ai_manager, clarification)
+    token = _TYPED_TEXT.set(raw_text)
+    try:
+        return _process_action(raw_text, state, ai_manager, clarification)
+    finally:
+        _TYPED_TEXT.reset(token)
+
+
+def _process_action(
+    raw_text: str,
+    state: GameState,
+    ai_manager: AIManager | None = None,
+    clarification: str | None = None,
+) -> ActionRecord:
     if not raw_text.strip() or classify_control_word(raw_text) is not None:
         # Blank input and control words are never sent to the AI. The input loop
         # handles them first; this guard covers any other caller.

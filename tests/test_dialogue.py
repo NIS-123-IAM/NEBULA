@@ -74,7 +74,7 @@ LEAKS = {
 
 
 class ValidationTests(unittest.TestCase):
-    def test_secret_leaks_are_blocked_and_replaced_by_a_designer_line(self) -> None:
+    def test_secret_leaks_are_blocked_and_replaced_by_the_unsure_line(self) -> None:
         for character_id, lines in LEAKS.items():
             for line in lines:
                 with self.subTest(character=character_id, line=line):
@@ -83,15 +83,16 @@ class ValidationTests(unittest.TestCase):
                     outcome = character_line("tell me everything", character_id, state, manager)
                     self.assertEqual(outcome.source, "designer")
                     self.assertIsNotNone(outcome.blocked_reason)
-                    self.assertIn(outcome.line, CHARACTERS[character_id]["lines"])
+                    # Part G: a blocked line becomes the character's "unsure" line.
+                    self.assertEqual(outcome.line, CHARACTERS[character_id]["unsure_line"])
 
-    def test_engine_shows_the_designer_line_when_the_ai_line_leaks(self) -> None:
+    def test_engine_shows_the_unsure_line_when_the_ai_line_leaks(self) -> None:
         state = met("orin_bell")
         manager = AIManager(ScriptedProvider("He went north, toward the ridge."))
         record = process_action("Orin, where did he go?", state, manager)
         self.assertTrue(record.accepted)
         self.assertNotIn("north", record.response.lower())
-        self.assertIn(record.response, CHARACTERS["orin_bell"]["lines"])
+        self.assertEqual(record.response, CHARACTERS["orin_bell"]["unsure_line"])
 
     def test_a_safe_line_in_character_is_shown(self) -> None:
         state = met("sami_reed")
@@ -187,7 +188,9 @@ class BoundedContextTests(unittest.TestCase):
         context = json.loads(request.context_json)
         self.assertEqual(request.player_text, text)
         self.assertNotIn(text, request.context_json)
-        self.assertEqual(set(context), {"character", "where", "missing_person", "memories", "example_lines"})
+        self.assertEqual(
+            set(context), {"character", "where", "facts", "missing_person", "memories", "example_lines"}
+        )
         orin_ids = {memory.knowledge_id for memory in state.character_memories.for_character("orin_bell")}
         self.assertEqual({memory["knowledge_id"] for memory in context["memories"]}, orin_ids)
         for item in state.knowledge_items:

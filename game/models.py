@@ -233,6 +233,9 @@ class ActionRecord:
     reason: str
     response: str
     knowledge_id: str | None = None
+    # The wording the game acted on when it differs from what the player typed
+    # (a corrected typo); raw_text always keeps the player's exact input.
+    interpreted_text: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

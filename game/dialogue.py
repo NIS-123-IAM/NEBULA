@@ -19,6 +19,12 @@ from game.story import beat_happened, is_location_open, open_locations
 
 MAX_LINE_LENGTH = 280
 
+# Ways of saying "I don't know"; with a character's known topic they contradict a fact.
+_DENIALS = (
+    "dont know", "do not know", "dont recall", "dont remember", "not sure", "no idea",
+    "never seen", "havent seen", "never been", "dont have", "not familiar", "cant say",
+)
+
 
 @dataclass(frozen=True)
 class DialogueOutcome:
@@ -51,6 +57,21 @@ def _lines_available(state: GameState, character_id: str) -> bool:
     return not (until and beat_happened(state, until))
 
 
+def character_facts(state: GameState, character_id: str) -> list[str]:
+    """Story facts the character's lines must stay consistent with; a cover story ends with it."""
+    character = CHARACTERS[character_id]
+    facts = list(character.get("facts", ()))
+    if _lines_available(state, character_id):
+        facts.extend(character.get("cover_facts", ()))
+    return facts
+
+
+def unsure_line(character_id: str, state: GameState) -> str:
+    """Said when an AI line is blocked: the character's own way of not knowing."""
+    character = CHARACTERS[character_id]
+    return character.get("unsure_line") or designer_line(character_id, state)
+
+
 def dialogue_request(raw_text: str, character_id: str, state: GameState) -> DialogueRequest:
     """Bounded context: this character only, never another's memory or the world state."""
     character = CHARACTERS[character_id]
@@ -66,6 +87,7 @@ def dialogue_request(raw_text: str, character_id: str, state: GameState) -> Dial
             "speaking_style": character["speaking_style"],
         },
         "where": LOCATIONS[character["location"]]["name"],
+        "facts": character_facts(state, character_id),
         "missing_person": MISSING_PERSON["short_name"],
         "memories": memories,
         "example_lines": list(character["lines"]) if _lines_available(state, character_id) else [],
@@ -99,6 +121,9 @@ def blocked_reason(reply: DialogueReply, character_id: str, state: GameState) ->
     for phrase in CHARACTERS[character_id].get("never_says", ()):
         if _contains(text, phrase):
             return f"out of character: {phrase!r}"
+    topics = CHARACTERS[character_id].get("known_topics", ())
+    if any(_contains(text, topic) for topic in topics) and any(_contains(text, d) for d in _DENIALS):
+        return "denies something the character knows"
     remembered = _remembered_labels(state, character_id)
     for secret in SECRETS:
         if "until_open" in secret and is_location_open(state, secret["until_open"]):
@@ -153,5 +178,5 @@ def character_line(
     cleaned = DialogueReply(clean_line(reply.line, character_id), reply.shares)
     reason = blocked_reason(cleaned, character_id, state)
     if reason is not None:
-        return DialogueOutcome(designer_line(character_id, state), "designer", reason)
+        return DialogueOutcome(unsure_line(character_id, state), "designer", reason)
     return DialogueOutcome(cleaned.line, "ai")

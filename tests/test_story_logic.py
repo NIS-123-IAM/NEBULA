@@ -19,7 +19,7 @@ ORIN = CHARACTERS["orin_bell"]
 MARA = CHARACTERS["mara_vale"]
 
 PATH_A = (
-    "investigate", "go to clinic", "investigate", "talk to sami", "talk to sami",
+    "investigate", "go to clinic", "investigate", "talk to sami", "talk to sami", "talk to sami",
     "go to observatory", "look around", "confront orin", f"go to {GOAL_NAME}",
 )
 PATH_B = (
@@ -141,17 +141,18 @@ class LockTests(unittest.TestCase):
 
 
 class SamiTests(unittest.TestCase):
-    def test_second_calm_conversation_brings_the_confession(self) -> None:
+    def test_third_calm_conversation_brings_the_confession(self) -> None:
         state = new_game_state()
         state.player_location = SAMI["location"]
-        first = process_action("talk to sami", state)
-        self.assertFalse(beat_happened(state, "sami_confession"))
-        self.assertNotIn(STORY_BEATS["sami_confession"]["text"], first.response)
-        second = process_action("talk to sami", state)
-        self.assertTrue(beat_happened(state, "sami_confession"))
-        self.assertIn(quoted(SAMI, STORY_BEATS["sami_confession"]["text"]), second.response)
+        for _ in range(2):
+            early = process_action("talk to sami", state)
+            self.assertFalse(beat_happened(state, "sami_confession"))
+            self.assertNotIn(STORY_BEATS["sami_confession"]["text"], early.response)
         third = process_action("talk to sami", state)
-        self.assertNotIn(STORY_BEATS["sami_confession"]["text"], third.response)
+        self.assertTrue(beat_happened(state, "sami_confession"))
+        self.assertIn(quoted(SAMI, STORY_BEATS["sami_confession"]["text"]), third.response)
+        fourth = process_action("talk to sami", state)
+        self.assertNotIn(STORY_BEATS["sami_confession"]["text"], fourth.response)
         self.assertEqual(len(events_of(state, "story_beat")), 1)
 
     def test_confrontational_talks_do_not_earn_trust(self) -> None:
@@ -162,6 +163,8 @@ class SamiTests(unittest.TestCase):
         self.assertFalse(beat_happened(state, "sami_confession"))
         tones = [event.details["tone"] for event in events_of(state, "character_conversation")]
         self.assertEqual(tones, ["pressed", "pressed", "calm"])
+        process_action("talk to sami", state)
+        self.assertFalse(beat_happened(state, "sami_confession"))
         process_action("talk to sami", state)
         self.assertTrue(beat_happened(state, "sami_confession"))
 
@@ -326,13 +329,16 @@ class StorySaveTests(unittest.TestCase):
         state = new_game_state()
         state.player_location = SAMI["location"]
         process_action("talk to sami", state)
+        process_action("talk to sami", state)
         loaded = self.round_trip(state)
+        self.assertFalse(beat_happened(loaded, "sami_confession"))
         process_action("talk to sami", loaded)
         self.assertTrue(beat_happened(loaded, "sami_confession"))
 
     def test_conversations_saved_before_tones_count_as_calm(self) -> None:
         state = new_game_state()
         state.player_location = SAMI["location"]
+        process_action("talk to sami", state)
         process_action("talk to sami", state)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "old.json"
