@@ -15,6 +15,7 @@ NEBULA is a game where the AI is a hidden story director, not a helper. The desi
 9. **AI runs locally** through Ollama on a loopback address. If the AI is unavailable, the game still works.
 10. **Negated requests are never executed.** The game asks for clarification instead.
 11. **Saves are versioned.** Old saves migrate on load without being rewritten. The personal save file is never modified or committed by development work.
+12. **Godot is presentation only; Python owns all game truth.** The Godot screen draws what the Python server sends and sends what the player does. No game rules, story logic or knowledge go in Godot scripts.
 
 ## Working rules for code changes
 
@@ -29,12 +30,15 @@ NEBULA is a game where the AI is a hidden story director, not a helper. The desi
 ## Run and test
 
 ```sh
-python main.py                      # play (start Ollama first, or run `ollama serve`)
+python main.py                      # play in the terminal (start Ollama first, or run `ollama serve`)
+python server.py                    # or serve the Godot screen: then open godot/project.godot and press Play
 python -m unittest discover -v      # full test suite
 git diff --check                    # whitespace check after every change
 ```
 
 The model (default `llama3.2:3b`) is set in `config/ai.json`. Without Ollama the game falls back to deterministic commands.
+
+`main.py` and `server.py` use the same save and can't run at the same time (a lock file beside the save). The Godot headless tests run when the Godot console build is found; set `NEBULA_GODOT` to its path, otherwise they are skipped.
 
 Full context, story and roadmap: see NEBULA-project-context.md.
 

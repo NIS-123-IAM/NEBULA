@@ -101,6 +101,7 @@ Stage 1 scope stays small: these three locations, three characters and one myste
 - **Local AI integration:** Ollama interprets natural language into validated actions, including compound actions, negation handling and clarification questions.
 - **Milestone 3.2 (implemented, under verification):** character-specific knowledge and memory.
 - **Milestone 3.3 (done, 312 tests):** the Lumen story from NEBULA-story.md, playable to the end without the AI. The Old Relay Station opens by Path A (Orin confesses when confronted while the player holds 3 of 4 pieces of evidence) or Path B (Mara names it when told about the signal); finding Voss shows the ending for that path. NPCs answer in character with AI lines built from their own memories, which Python validates against secret term lists before they are shown, falling back to designer lines. Also: name and verb typo handling, "where is everyone", and tiered designer hints. Save schema v4.
+- **Godot G1 (done):** Python bridge and the first playable Godot screen. `server.py` serves the game as a local JSON service on 127.0.0.1 (state, clicks, typed input, new game) through the same validated session as the terminal; Godot in `godot/` draws the map, people, clues and log and sends clicks and typed lines. Godot is presentation only. One game process per save. Placeholder art.
 
 ### Fix first
 **Milestone 3.2 verification findings**
@@ -122,7 +123,7 @@ Stage 1 scope stays small: these three locations, three characters and one myste
 - **Deferred on purpose:** semantic search, a vector database, more MCP integrations.
 
 ### Stage 1: 2D game in Godot
-- Bring the core into Godot: port it, or connect to it as a local service. Keep logic separate from visuals.
+- ~~Bring the core into Godot: port it, or connect to it as a local service.~~ Done in G1: Godot connects to the Python core as a local service.
 - Movement and exploring with normal controls; a typing box only for NPC conversation.
 - Playtest with a few people; watch where they get stuck or bored.
 

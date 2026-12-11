@@ -25,7 +25,7 @@ var _investigate: Button
 var _new_game: Button
 var _confirm_row: HBoxContainer
 var _log: RichTextLabel
-var _input: LineEdit
+var _text_box: LineEdit
 var _send: Button
 var _offline: PanelContainer
 var _offline_text: Label
@@ -74,10 +74,10 @@ func _on_talk_pressed(character_id: String, character_name: String) -> void:
 
 
 func _on_text_submitted(_text: String = "") -> void:
-	var text := _input.text.strip_edges()
+	var text := _text_box.text.strip_edges()
 	if text.is_empty() or client.busy:
 		return
-	_input.clear()
+	_text_box.clear()
 	_echo(text)
 	client.post_json("/say", {"text": text})
 	_set_busy(true)
@@ -200,7 +200,7 @@ func _set_busy(busy: bool) -> void:
 		if child is Button:
 			child.disabled = busy
 	map_view.set_disabled(busy)
-	_input.editable = not busy
+	_text_box.editable = not busy
 	if busy:
 		_set_status("…")
 
@@ -304,11 +304,11 @@ func _build() -> void:
 
 	var input_row := HBoxContainer.new()
 	page.add_child(input_row)
-	_input = LineEdit.new()
-	_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_input.placeholder_text = "Speak to someone, e.g. \"Mara, what did you see?\", or type 'hint' or 'help'"
-	_input.text_submitted.connect(_on_text_submitted)
-	input_row.add_child(_input)
+	_text_box = LineEdit.new()
+	_text_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_text_box.placeholder_text = "Speak to someone, e.g. \"Mara, what did you see?\", or type 'hint' or 'help'"
+	_text_box.text_submitted.connect(_on_text_submitted)
+	input_row.add_child(_text_box)
 	_send = _button("Send", _on_text_submitted)
 	input_row.add_child(_send)
 

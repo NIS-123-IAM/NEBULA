@@ -28,6 +28,10 @@ discover clues without selecting a predefined mission path.
 - `tests/` covers deterministic state, provider behavior, model management, AI
   fallback, and world-rule validation with mocked API responses.
 - `saves/` is the default save location; the save file is generated when you play.
+- `server.py` serves the game to the Godot screen as a local JSON service; `game/bridge.py`
+  holds its endpoints. `game/save_lock.py` lets only one game process use the save.
+- `godot/` is the Godot 4 project for the 2D screen. It is presentation only: it draws
+  what the Python server sends and sends what the player does.
 
 ## Run
 
@@ -55,11 +59,39 @@ Enter actions such as `look around`, `go to the clinic`, `talk to Sami`, or
 follows connected routes; for example, reach the clinic before traveling to the
 observatory.
 
+## Play in Godot
+
+The Godot screen needs the Python server running; Python owns all game truth.
+
+1. Start Ollama (optional: without it, typed input falls back to simple commands).
+2. From this folder, start the server and leave it running:
+
+   ```sh
+   python server.py
+   ```
+
+   It listens only on `127.0.0.1:8765`. Use `--port N` for another port, then
+   start Godot with `-- --port=N` (for example `Godot.exe --path godot -- --port=N`).
+3. Open `godot/project.godot` in Godot 4.8 (Import, then select the file) and press Play (F5).
+
+Click a place on the map to travel; the game explains the route if it isn't next door.
+Use Look around and Investigate, click a person to talk, and type in the box at the
+bottom to speak to someone ("Sami, what did you hear?") or ask for a `hint`. New game
+asks first and keeps the current save as a dated backup.
+
+The terminal game and the server share `saves/game_state.json`, and only one of them
+can run at a time. If the server isn't running, the Godot screen says so; start it
+and press Retry. The game is saved after every action.
+
 Run the tests with:
 
 ```sh
 python -m unittest discover -v
 ```
+
+The Godot tests run the Godot console build headless when it is found in
+`D:/Tools/Godot` or your Downloads folder, or at the path in the `NEBULA_GODOT`
+environment variable; otherwise they are skipped.
 
 The local model interprets free-form input into a constrained action proposal. The
 Python game engine validates the proposal and applies allowed changes; the model
