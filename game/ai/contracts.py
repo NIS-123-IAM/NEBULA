@@ -17,8 +17,9 @@ class AIRequest:
 class ActionProposal:
     """One step proposed for Python to validate and execute."""
 
-    kind: Literal["move", "talk", "look", "investigate", "unknown"]
+    kind: Literal["move", "talk", "look", "investigate", "inform", "unknown"]
     target: str | None = None
+    knowledge_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -26,7 +27,7 @@ class Interpretation:
     """An action proposal or clarification request, never an execution result."""
 
     status: Literal["action", "clarification", "unknown"]
-    kind: Literal["move", "talk", "look", "investigate", "unknown"]
+    kind: Literal["move", "talk", "look", "investigate", "inform", "unknown"]
     target: str | None = None
     question: str = ""
     actions: tuple[ActionProposal, ...] = ()

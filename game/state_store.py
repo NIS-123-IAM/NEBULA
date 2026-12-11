@@ -1,28 +1,97 @@
 """JSON persistence for game state, with a versioned top-level schema."""
 
 import json
+import os
 from pathlib import Path
+import tempfile
 from typing import Any
 
 from game.models import GameState
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 
 
 def save_game(state: GameState, path: str | Path) -> None:
     save_path = Path(path)
     save_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"schema_version": SCHEMA_VERSION, "state": state.to_dict()}
-    save_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    encoded = json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False)
+    temp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="",
+            dir=save_path.parent,
+            prefix=f".{save_path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temp_file:
+            temp_path = temp_file.name
+            temp_file.write(encoded)
+            temp_file.flush()
+            os.fsync(temp_file.fileno())
+        os.replace(temp_path, save_path)
+    finally:
+        if temp_path is not None and os.path.exists(temp_path):
+            os.unlink(temp_path)
+
+
+# Every field a schema 3 save must contain, with its JSON type.
+V3_REQUIRED_FIELDS: dict[str, type] = {
+    "player_location": str,
+    "discovered_clues": list,
+    "completed_events": list,
+    "action_history": list,
+    "event_history": list,
+    "knowledge_items": list,
+    "player_knowledge_ids": list,
+    "character_memories": dict,
+}
+# Fields introduced by schema 3; older saves never legitimately contain them.
+V3_ONLY_FIELDS = ("knowledge_items", "player_knowledge_ids", "character_memories")
+
+
+def _check_v3_fields(state_data: dict[str, Any]) -> None:
+    missing = [name for name in V3_REQUIRED_FIELDS if name not in state_data]
+    if missing:
+        raise ValueError(
+            f"Schema {SCHEMA_VERSION} save is missing required field(s): {', '.join(missing)}."
+        )
+    wrong = [
+        f"{name} (expected {expected.__name__})"
+        for name, expected in V3_REQUIRED_FIELDS.items()
+        if not isinstance(state_data[name], expected)
+    ]
+    if wrong:
+        raise ValueError(f"Schema {SCHEMA_VERSION} save has fields of the wrong type: {', '.join(wrong)}.")
 
 
 def load_game(path: str | Path) -> GameState:
+    """Read a save and migrate it in memory only; the file itself is never written."""
     payload: dict[str, Any] = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("Save file must contain a JSON object.")
     version = payload.get("schema_version")
-    if version != SCHEMA_VERSION:
+    if type(version) is not int or version not in (1, 2, SCHEMA_VERSION):
         raise ValueError(
-            f"Unsupported save schema version {version!r}; expected {SCHEMA_VERSION}."
+            f"Unsupported save schema version {version!r}; expected 1, 2, or {SCHEMA_VERSION}."
         )
-    if "state" not in payload:
+    if not isinstance(payload.get("state"), dict):
         raise ValueError("Save file is missing its state object.")
-    return GameState.from_dict(payload["state"])
+    state_data = dict(payload["state"])
+    if version == SCHEMA_VERSION:
+        _check_v3_fields(state_data)
+        return GameState.from_dict(state_data)
+
+    # Migrate only in memory. The original save is not rewritten by loading it.
+    if version == 1:
+        state_data.setdefault("event_history", [])
+    # Older saves cannot establish what each character personally knew, and any
+    # v3-only fields in them are not trusted: start knowledge and ledgers empty.
+    for name in V3_ONLY_FIELDS:
+        state_data.pop(name, None)
+    state_data["knowledge_items"] = []
+    state_data["player_knowledge_ids"] = []
+    state_data["character_memories"] = {}
+    return GameState.from_dict(state_data)

@@ -127,6 +127,25 @@ class AIProviderTests(unittest.TestCase):
         self.assertEqual([action.kind for action in result.actions], ["move", "investigate"])
 
     @patch("game.ai.ollama_provider.urlopen")
+    def test_ollama_provider_parses_explicit_information_reference(self, mocked_urlopen) -> None:
+        mocked_urlopen.return_value = response_for({
+            "status": "action",
+            "actions": [{
+                "kind": "inform",
+                "target": "mara_vale",
+                "knowledge_id": "known-item-1",
+            }],
+            "question": "",
+        })
+        result = OllamaProvider("llama3.2:3b").interpret(
+            AIRequest("Tell Mara the clue", '{"player_knowledge":[]}')
+        )
+        self.assertEqual(
+            result.actions,
+            (ActionProposal("inform", "mara_vale", "known-item-1"),),
+        )
+
+    @patch("game.ai.ollama_provider.urlopen")
     def test_complete_action_sequence_without_question_remains_action(self, mocked_urlopen) -> None:
         mocked_urlopen.return_value = response_for({
             "status": "action",
