@@ -271,6 +271,13 @@ def _item_name(item) -> str:
     return item.label.replace("_", " ")
 
 
+def _item_reference(item) -> str:
+    """How the game names an item to the player: "the clinic log", "Mara Vale's statement"."""
+    if item is None or not item.label:
+        return "the information"
+    return _item_name(item) if "'" in item.label else f"the {_item_name(item)}"
+
+
 def _share_item_phrase(raw_text: str) -> str | None:
     """The thing the player wants to share, as typed: "about the notice", "show X the log"."""
     text = raw_text.strip().rstrip("?.! ")
@@ -426,7 +433,9 @@ def validate_action(action: Action, state: GameState) -> Validation:
 
     if action.kind == "investigate":
         clue_id = LOCATIONS[state.player_location]["clue_id"]
-        if clue_id in state.discovered_clues:
+        # Player knowledge, not discovered_clues, decides: saves from before
+        # Milestone 3.2 list clues the player never received as knowledge.
+        if _player_knows_clue(state, clue_id):
             return Validation(False, "You have already searched this location thoroughly.")
         return Validation(True, "There is something here to examine.")
 
@@ -459,6 +468,14 @@ def apply_action(action: Action, state: GameState) -> None:
     draft = _draft_world_state(state)
     _apply_validated_action(action, draft)
     _commit_world_state(state, draft)
+
+
+def _player_knows_clue(state: GameState, clue_id: str) -> bool:
+    """True when the player holds the fact recorded for this clue's discovery."""
+    return any(
+        item.kind == "fact" and item.label == clue_id and state.player_knows(item.knowledge_id)
+        for item in state.knowledge_items
+    )
 
 
 def _apply_validated_action(action: Action, state: GameState) -> None:
@@ -521,15 +538,21 @@ def _apply_validated_action(action: Action, state: GameState) -> None:
     elif action.kind == "investigate":
         location = LOCATIONS[state.player_location]
         clue_id = location["clue_id"]
-        if clue_id not in state.discovered_clues:
+        if not _player_knows_clue(state, clue_id):
             discover_clue(state, clue_id)
+            dedupe_key = f"clue_discovered:{clue_id}"
+            if any(event.dedupe_key == dedupe_key for event in state.event_history.snapshot()):
+                # A schema 2 save recorded this discovery before knowledge existed,
+                # and its knowledge is not migrated. History is never rewritten, so
+                # learning the clue now is its own one-time event.
+                dedupe_key = f"clue_discovered:{clue_id}:learned"
             event = create_event(
                     state,
                     event_type="clue_discovered",
                     description=f"The player discovered a clue at {location['name']}.",
                     location_id=state.player_location,
                     details={"clue_id": clue_id, "clue_content": location["clue_text"]},
-                    dedupe_key=f"clue_discovered:{clue_id}",
+                    dedupe_key=dedupe_key,
                 )
             _record_event_knowledge(
                 state,
@@ -707,7 +730,8 @@ def generate_story_response(action: Action, validation: Validation, state: GameS
         location = LOCATIONS[state.player_location]
         return location["clue_text"]
     if action.kind == "inform":
-        return f"You told {CHARACTERS[action.target]['name']} about the information."
+        item = state._knowledge_base.get(action.knowledge_id or "")
+        return f"You told {CHARACTERS[action.target]['name']} about {_item_reference(item)}."
     return validation.reason
 
 
@@ -1063,10 +1087,7 @@ def _information_fallback(
     if len(matching_items) == 1:
         return (ActionProposal("inform", recipient, matching_items[0].knowledge_id),)
     if len(matching_items) > 1:
-        names = [
-            _item_name(item) if "'" in item.label else f"the {_item_name(item)}"
-            for item in matching_items
-        ]
+        names = [_item_reference(item) for item in matching_items]
         return f"Which do you mean: {', '.join(names[:-1])} or {names[-1]}?"
     return ()
 
