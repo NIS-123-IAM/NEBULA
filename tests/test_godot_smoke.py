@@ -1,4 +1,4 @@
-"""Godot G1 Parts B and D: the walkable Godot screen, headless, against real test servers.
+"""Godot G1 Parts B, D and F: the walkable Godot screen, headless, against real test servers.
 
 Runs the Godot console build when it can be found: set NEBULA_GODOT to its
 path, or keep it in D:/Tools/Godot or the Downloads folder. Otherwise skipped.
@@ -7,10 +7,12 @@ path, or keep it in D:/Tools/Godot or the Downloads folder. Otherwise skipped.
 import glob
 import os
 import socket
+import struct
 import subprocess
 import tempfile
 import threading
 import unittest
+import zlib
 from pathlib import Path
 
 from game.bridge import BridgeServer, GameBridge
@@ -53,6 +55,15 @@ def run_godot(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
 
 def errors_in(output: str) -> list[str]:
     return [line for line in output.splitlines() if "ERROR" in line or "Parse Error" in line]
+
+
+def tiny_png() -> bytes:
+    """A valid 2x2 grey PNG, for portrait tests."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\x00" + b"\x80\x80\x80" * 2 for _ in range(2))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
 def played(*commands: str):
@@ -158,6 +169,24 @@ class GodotScreenTests(unittest.TestCase):
         self.assertIn("SMOKE OK", output, output)
         self.assertEqual(len(backups), 1)
         self.assertEqual(bridge.state.player_location, start)
+
+    def test_storm_night_scene_has_lights_rain_and_fog(self) -> None:
+        mara = next(cid for cid, c in CHARACTERS.items() if c["location"] == "town_square")
+        self.scenario("atmosphere", person=mara)
+
+    def test_dialogue_shows_a_portrait_with_neutral_fallback(self) -> None:
+        mara = next(cid for cid, c in CHARACTERS.items() if c["location"] == "town_square")
+        other = next(cid for cid in CHARACTERS if cid != mara)
+        with tempfile.TemporaryDirectory() as portraits:
+            for expression in ("neutral", "nervous"):
+                (Path(portraits) / f"{mara}_{expression}.png").write_bytes(tiny_png())
+            bridge = self.scenario("portraits", person=mara, without=other, portraits=Path(portraits).as_posix())
+        self.assertEqual([r.kind for r in bridge.state.action_history], ["talk"])
+
+    def test_a_fidgeting_person_glances_at_their_place(self) -> None:
+        state = played("go to clinic")
+        here = [cid for cid, c in CHARACTERS.items() if c["location"] == "clinic"]
+        self.scenario("glance", state, person=here[0])
 
     def test_screen_explains_when_the_server_is_not_running(self) -> None:
         with socket.socket() as probe:

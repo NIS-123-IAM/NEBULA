@@ -9,6 +9,8 @@ extends Node2D
 const REACH := 22.0
 const RETRY_DISTANCE := 24.0
 const SETTINGS_PATH := "user://settings.cfg"
+const DEFAULT_BRIGHTNESS := 0.4
+const DEFAULT_VOLUME := 0.8
 const NOTE_COLOR := Color(0.75, 0.78, 0.85)
 const HINT_COLOR := Color(1.0, 0.88, 0.5)
 const ERROR_COLOR := Color(1.0, 0.6, 0.5)
@@ -19,6 +21,7 @@ var client: BridgeClient
 var world: World
 var player: Player
 var hud: Hud
+var atmosphere: Atmosphere
 
 ## Counters read by the headless tests.
 var moves_sent := 0
@@ -40,7 +43,11 @@ func _ready() -> void:
 	player = Player.new()
 	player.name = "Player"
 	world.add_child(player)
-	player.setup(world.sprite("dungeon", LumenLevel.PLAYER_ART), world.bounds_pixels())
+	player.setup(LumenLevel.PLAYER_STYLE, world.bounds_pixels(), world.glow_layer)
+	atmosphere = Atmosphere.new()
+	atmosphere.name = "Atmosphere"
+	add_child(atmosphere)
+	atmosphere.setup(world.bounds_pixels(), LumenLevel.ridge_pixels())
 
 	hud = Hud.new()
 	hud.name = "Hud"
@@ -53,10 +60,23 @@ func _ready() -> void:
 	hud.new_game_pressed.connect(func() -> void: _request("new_game_ask", "/new-game", {}))
 	hud.new_game_answered.connect(func(answer: String) -> void:
 		_request("new_game_answer", "/new-game/answer", {"answer": answer}))
-	hud.quit_pressed.connect(func() -> void: get_tree().quit())
+	hud.quit_pressed.connect(quit_game)
+	get_tree().auto_accept_quit = false
 	hud.retry_pressed.connect(_start)
 	hud.touch_setting_changed.connect(_save_touch_setting)
-	hud.set_touch_controls(_load_touch_setting())
+	hud.brightness_changed.connect(func(value: float) -> void:
+		atmosphere.set_brightness(value)
+		_save_setting("display", "brightness", value))
+	hud.volume_changed.connect(func(value: float) -> void:
+		Atmosphere.set_volume(value)
+		_save_setting("audio", "volume", value))
+	hud.reduce_flashing_changed.connect(func(on: bool) -> void:
+		atmosphere.reduce_flashing = on
+		_save_setting("display", "reduce_flashing", on))
+	_load_settings()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--portraits="):
+			hud.portrait_dir = arg.trim_prefix("--portraits=")
 
 	client = BridgeClient.new()
 	client.base_url = _server_url()
@@ -64,6 +84,22 @@ func _ready() -> void:
 	client.replied.connect(_on_replied)
 	client.unreachable.connect(_on_unreachable)
 	_start()
+
+
+func _exit_tree() -> void:
+	Art.release()
+
+
+## Close the game: let the sounds stop first, so nothing is left playing.
+func quit_game() -> void:
+	atmosphere.silence()
+	await get_tree().create_timer(0.15).timeout
+	get_tree().quit()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		quit_game()
 
 
 func _server_url() -> String:
@@ -99,6 +135,7 @@ func _physics_process(_delta: float) -> void:
 		elif _pending.get("kind", "") != "move":
 			# Not asking right now: stay on this side of the edge.
 			player.place_at(_last_safe)
+	world.update_facing(player.feet())
 	_update_focus()
 
 
@@ -320,16 +357,27 @@ func _add_action(action: String, keys: Array) -> void:
 		InputMap.action_add_event(action, event)
 
 
-func _load_touch_setting() -> bool:
+func _load_settings() -> void:
 	var config := ConfigFile.new()
-	if config.load(SETTINGS_PATH) == OK:
-		return bool(config.get_value("controls", "touch", false))
-	return DisplayServer.is_touchscreen_available()
+	var found := config.load(SETTINGS_PATH) == OK
+	var touch: bool = config.get_value("controls", "touch", false) if found else DisplayServer.is_touchscreen_available()
+	var brightness := float(config.get_value("display", "brightness", DEFAULT_BRIGHTNESS))
+	var volume := float(config.get_value("audio", "volume", DEFAULT_VOLUME))
+	var reduce_flashing := bool(config.get_value("display", "reduce_flashing", false))
+	hud.set_touch_controls(touch)
+	hud.set_settings(brightness, volume, reduce_flashing)
+	atmosphere.set_brightness(brightness)
+	atmosphere.reduce_flashing = reduce_flashing
+	Atmosphere.set_volume(volume)
 
 
 func _save_touch_setting(enabled: bool) -> void:
 	hud.set_touch_controls(enabled)
+	_save_setting("controls", "touch", enabled)
+
+
+func _save_setting(section: String, key: String, value: Variant) -> void:
 	var config := ConfigFile.new()
 	config.load(SETTINGS_PATH)
-	config.set_value("controls", "touch", enabled)
+	config.set_value(section, key, value)
 	config.save(SETTINGS_PATH)

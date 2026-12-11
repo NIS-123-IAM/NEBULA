@@ -7,7 +7,8 @@ extends SceneTree
 ## prints SMOKE OK, or SMOKE FAIL with a reason. Story words the checks need
 ## (a hidden place, an item to show) are passed in by the Python test.
 ##
-## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline.
+## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
+## atmosphere, portraits, glance.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -81,9 +82,8 @@ func _tile_arg(name: String) -> Vector2i:
 
 func _max_map_z() -> int:
 	var highest := -1000
-	for child in _main.world.get_children():
-		if child is TileMapLayer:
-			highest = maxi(highest, child.z_index)
+	for layer in _main.get_tree().get_nodes_in_group("map_layer"):
+		highest = maxi(highest, layer.z_index)
 	return highest
 
 
@@ -299,6 +299,99 @@ func _newgame() -> void:
 				_fail("the backup is not mentioned")
 			else:
 				_pass()
+
+
+func _atmosphere() -> void:
+	match _step:
+		0:
+			var storm: Atmosphere = _main.atmosphere
+			if _main.get_tree().get_nodes_in_group("map_layer").is_empty():
+				_fail("no map layers")
+			elif storm.darkness == null or storm.darkness.color.get_luminance() > 0.6:
+				_fail("the world is not dark")
+			elif _main.world.light_count() < 10:
+				_fail("only %d lights in the world" % _main.world.light_count())
+			elif _main.player.lantern == null or not _main.player.lantern.shadow_enabled:
+				_fail("the player has no lantern casting shadows")
+			elif not storm.rain.emitting or not storm.splashes.emitting:
+				_fail("no rain")
+			elif storm.fog == null or not storm.fog.is_inside_tree():
+				_fail("no fog")
+			elif not storm.sounds_ready():
+				_fail("the storm sounds are not loaded")
+			elif _main.world.person_node(_args["person"]).get_node_or_null("Figure") == null:
+				_fail("people are not drawn as figures")
+			else:
+				_next()
+		1:
+			var storm: Atmosphere = _main.atmosphere
+			storm.set_brightness(0.0)
+			var darkest: float = storm.darkness.color.get_luminance()
+			storm.set_brightness(1.0)
+			if storm.darkness.color.get_luminance() <= darkest:
+				_fail("brightness does not change the darkness")
+				return
+			storm.reduce_flashing = false
+			storm.strike()
+			var sharp := [storm.last_flash_peak, storm.last_pulse_count]
+			storm.reduce_flashing = true
+			storm.strike()
+			if storm.last_flash_peak >= sharp[0] or storm.last_pulse_count != 1 or sharp[1] < 2:
+				_fail("reduce flashing does not soften lightning: %s then %s" % [sharp, [storm.last_flash_peak, storm.last_pulse_count]])
+			else:
+				_next()
+		2:
+			# Let the rain, fog, lights and animations run for a moment.
+			if _step_time > 1.0:
+				_pass()
+
+
+func _portraits() -> void:
+	match _step:
+		0:
+			var hud: Hud = _main.hud
+			var person: String = _args["person"]
+			var cases := [
+				[person, "nervous", person + "_nervous.png"],
+				[person, "relieved", person + "_neutral.png"],
+				[_args["without"], "neutral", ""],
+			]
+			for case in cases:
+				var found: String = hud.portrait_for(case[0], case[1])
+				if (case[2] == "" and found != "") or (case[2] != "" and not found.ends_with("/" + case[2])):
+					_fail("portrait for %s %s is '%s'" % [case[0], case[1], found])
+					return
+			if _open_dialogue_with(person):
+				_next()
+		1:
+			if _step_time < 0.3:
+				return
+			_main.interact()
+			_next()
+		2:
+			if not _main.hud.dialogue_open:
+				_fail("the dialogue did not open")
+			elif not _main.hud.portrait_shown().ends_with("/%s_neutral.png" % _args["person"]):
+				_fail("the dialogue shows portrait '%s'" % _main.hud.portrait_shown())
+			else:
+				_pass()
+
+
+func _glance() -> void:
+	# A fidgeting person keeps glancing toward their place's glance point.
+	var person: Node2D = _main.world.person_node(_args["person"])
+	if person == null:
+		_fail("no one with ID " + _args["person"])
+		return
+	var figure: Figure = person.get_node("Figure")
+	if figure.glancing():
+		var toward: Vector2 = figure.glance_target - person.position
+		if figure.facing.dot(toward) > 0.0:
+			_pass()
+		else:
+			_fail("glanced %s, away from %s" % [figure.facing, toward])
+	elif _step_time > 12.0:
+		_fail("never glanced")
 
 
 func _pass() -> void:

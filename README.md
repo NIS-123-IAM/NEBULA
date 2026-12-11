@@ -31,8 +31,9 @@ discover clues without selecting a predefined mission path.
 - `server.py` serves the game to the Godot screen as a local JSON service; `game/bridge.py`
   holds its endpoints. `game/save_lock.py` lets only one game process use the save.
 - `godot/` is the Godot 4 project for the walkable 2D screen. It is presentation only:
-  it draws what the Python server sends and sends what the player does. Its art is
-  Kenney's CC0 packs; see `godot/ASSETS.md`.
+  it draws what the Python server sends and sends what the player does. Its storm-night
+  art is drawn in code (shapes, gradients, shaders) with CC0 sounds; see `godot/ASSETS.md`.
+  Brightness, volume, "reduce flashing" and touch controls are set in its pause menu.
 
 ## Run
 

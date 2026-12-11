@@ -16,16 +16,25 @@ signal dialogue_said(text: String)
 signal dialogue_showed(item_id: String)
 signal dialogue_closed
 signal touch_setting_changed(enabled: bool)
+signal brightness_changed(value: float)
+signal volume_changed(value: float)
+signal reduce_flashing_changed(enabled: bool)
 
 const SHOW_HELP := "To present evidence, use Show."
 const PLAYER_COLOR := Color(0.6, 0.82, 1.0)
 const NOTE_COLOR := Color(0.75, 0.75, 0.78)
 const ERROR_COLOR := Color(1.0, 0.6, 0.5)
 const MAX_MESSAGES := 40
+## Portrait art: <character_id>_<expression>.png. Missing ones fall back to
+## the neutral portrait, then to none.
+const PORTRAIT_DIR := "res://assets/portraits"
+const PORTRAIT_SIZE := 220.0
 
 var dialogue_open := false
 var dialogue_person := ""
 var joystick: TouchStick
+## Where portraits are looked for; tests point this at a temporary folder.
+var portrait_dir := PORTRAIT_DIR
 
 var _area: Label
 var _messages: RichTextLabel
@@ -40,6 +49,11 @@ var _dialogue_log: RichTextLabel
 var _dialogue_input: LineEdit
 var _dialogue_send: Button
 var _dialogue_show: MenuButton
+var _portrait: TextureRect
+var _portrait_path := ""
+var _brightness: HSlider
+var _volume: HSlider
+var _flashing_toggle: CheckButton
 var _notebook: PanelContainer
 var _notebook_text: RichTextLabel
 var _pause: PanelContainer
@@ -112,6 +126,8 @@ func open_dialogue(person_id: String, person_name: String) -> void:
 	dialogue_person = person_id
 	_dialogue_name.text = person_name
 	_dialogue_log.clear()
+	# Always the neutral portrait for now; expressions come later.
+	set_portrait(person_id, "neutral")
 	_dialogue.visible = true
 	_dialogue_input.clear()
 	_dialogue_input.grab_focus()
@@ -132,6 +148,36 @@ func dialogue_line(text: String, from_player: bool = false) -> void:
 
 func dialogue_text() -> String:
 	return _dialogue_log.get_parsed_text()
+
+
+## The portrait file for a character and expression: the exact one if it
+## exists, else their neutral one, else "" for no portrait.
+func portrait_for(person_id: String, expression: String) -> String:
+	for file_name in ["%s_%s.png" % [person_id, expression], "%s_neutral.png" % person_id]:
+		var path := portrait_dir.path_join(file_name)
+		if ResourceLoader.exists(path) or FileAccess.file_exists(path):
+			return path
+	return ""
+
+
+func set_portrait(person_id: String, expression: String) -> void:
+	_portrait_path = portrait_for(person_id, expression)
+	_portrait.texture = _load_picture(_portrait_path) if _portrait_path != "" else null
+	if _portrait.texture == null:
+		_portrait_path = ""
+	_portrait.visible = _portrait.texture != null
+
+
+## The portrait file shown in the dialogue box, or "" for none.
+func portrait_shown() -> String:
+	return _portrait_path
+
+
+func _load_picture(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		return load(path) as Texture2D
+	var image := Image.load_from_file(ProjectSettings.globalize_path(path))
+	return ImageTexture.create_from_image(image) if image != null else null
 
 
 func close_dialogue() -> void:
@@ -239,6 +285,17 @@ func offline_text() -> String:
 func set_touch_controls(enabled: bool) -> void:
 	_touch.visible = enabled
 	_touch_toggle.set_pressed_no_signal(enabled)
+
+
+## Show saved display and sound settings in the menu, without reporting them back.
+func set_settings(brightness: float, volume: float, reduce_flashing: bool) -> void:
+	_brightness.set_value_no_signal(brightness)
+	_volume.set_value_no_signal(volume)
+	_flashing_toggle.set_pressed_no_signal(reduce_flashing)
+
+
+func settings() -> Dictionary:
+	return {"brightness": _brightness.value, "volume": _volume.value, "reduce_flashing": _flashing_toggle.button_pressed}
 
 
 func set_busy(busy: bool) -> void:
@@ -364,9 +421,20 @@ func _build_dialogue(root: Control) -> void:
 	_dialogue.offset_bottom = -16
 	_dialogue.visible = false
 	root.add_child(_dialogue)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 14)
+	_dialogue.add_child(columns)
+	_portrait = TextureRect.new()
+	_portrait.custom_minimum_size = Vector2(PORTRAIT_SIZE, PORTRAIT_SIZE)
+	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_portrait.visible = false
+	columns.add_child(_portrait)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
-	_dialogue.add_child(box)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	columns.add_child(box)
 	var header := HBoxContainer.new()
 	box.add_child(header)
 	_dialogue_name = Label.new()
@@ -426,7 +494,7 @@ func _build_pause(root: Control) -> void:
 	_pause = _panel(Color(0.06, 0.07, 0.1, 0.96))
 	_pause.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_pause.custom_minimum_size = Vector2(380, 0)
-	_pause.position = Vector2(-190, -170)
+	_pause.position = Vector2(-190, -240)
 	_pause.visible = false
 	root.add_child(_pause)
 	var box := VBoxContainer.new()
@@ -451,7 +519,31 @@ func _build_pause(root: Control) -> void:
 	_touch_toggle.text = "Show touch controls"
 	_touch_toggle.toggled.connect(func(on: bool) -> void: touch_setting_changed.emit(on))
 	box.add_child(_touch_toggle)
+	_brightness = _slider(box, "Brightness", 0.0, 1.0, func(value: float) -> void: brightness_changed.emit(value))
+	_volume = _slider(box, "Volume", 0.0, 1.0, func(value: float) -> void: volume_changed.emit(value))
+	_flashing_toggle = CheckButton.new()
+	_flashing_toggle.text = "Reduce flashing"
+	_flashing_toggle.toggled.connect(func(on: bool) -> void: reduce_flashing_changed.emit(on))
+	box.add_child(_flashing_toggle)
 	box.add_child(_button("Quit", func() -> void: quit_pressed.emit()))
+
+
+func _slider(box: VBoxContainer, title: String, low: float, high: float, changed: Callable) -> HSlider:
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	var label := Label.new()
+	label.text = title
+	label.custom_minimum_size = Vector2(110, 0)
+	row.add_child(label)
+	var slider := HSlider.new()
+	slider.min_value = low
+	slider.max_value = high
+	slider.step = 0.05
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.value_changed.connect(changed)
+	row.add_child(slider)
+	return slider
 
 
 func _build_ending(root: Control) -> void:
