@@ -93,6 +93,19 @@ class HintCommandTests(unittest.TestCase):
                 self.assertTrue(output.text.startswith("Hint: "))
                 self.assertEqual(state.to_dict(), before)
 
+    def test_after_an_unlock_the_hint_points_to_the_open_place(self) -> None:
+        # Regression (live run): this said "The case is solved" before the win.
+        goal = LOCATIONS[MISSING_PERSON["location"]]["name"]
+        for beat_id in ("mara_deduction", "orin_confession"):
+            with self.subTest(beat=beat_id):
+                state = new_game_state()
+                session = InputSession(state)
+                self.assertNotIn(goal, hint_text(session.handle("hint")))
+                record_story_beat(state, beat_id)
+                text = hint_text(session.handle("hint"))
+                self.assertIn(goal, text)
+                self.assertNotIn("solved", text.lower())
+
     def test_after_the_win_there_are_no_hints(self) -> None:
         state = new_game_state()
         record_story_beat(state, "mara_deduction")
