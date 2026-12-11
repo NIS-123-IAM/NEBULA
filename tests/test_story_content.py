@@ -226,7 +226,11 @@ class TestimonyProvenanceTests(unittest.TestCase):
                 if item.label == f"{character['name']}'s statement"
             ]
             self.assertEqual(len(statements), 1)
-            self.assertEqual(len(state.character_memories.for_character(character_id)), 1)
+            statement_memories = [
+                memory for memory in state.character_memories.for_character(character_id)
+                if memory.knowledge_id == statements[0].knowledge_id
+            ]
+            self.assertEqual(len(statement_memories), 1)
 
 
 class SaveVersionTests(unittest.TestCase):

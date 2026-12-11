@@ -92,6 +92,8 @@ CHARACTERS = {
             "Sami's been on edge, but he's been on shift for two days straight.",
             "Dr. Voss wasn't one for small talk. Always had his head in his readings.",
         ),
+        # Said when confronted with nothing that moves the story.
+        "pressed_line": "If you find something, tell me. I can't organize a search on rumours.",
     },
     "sami_reed": {
         "name": "Sami Reed",
@@ -112,8 +114,10 @@ CHARACTERS = {
             "I didn't do anything to him. I just didn't see.",
             "Can we talk later? I need to check the back room.",
         ),
-        # When the torn log comes up.
-        "log_reaction": "I didn't tear anything. I swear.",
+        # Said when the player shows him an item, by knowledge label.
+        "reactions": {"clinic_log": "I didn't tear anything. I swear."},
+        # Said when confronted with nothing that moves the story.
+        "pressed_line": "Why does everyone keep asking me?",
     },
     "orin_bell": {
         "name": "Orin Bell",
@@ -142,6 +146,17 @@ CHARACTERS = {
     },
 }
 
+# The evidence Orin's confession counts, by knowledge label (story: clues 2, 3, 6, 7).
+ORIN_EVIDENCE = ("clinic_log", "observatory_signal", "Sami Reed's confession", "belled_key_ring")
+
+# Words that make a conversation confrontational rather than calm. Only calm
+# conversations earn a character's trust (story: Sami opens up when treated calmly).
+CONFRONTATIONAL_WORDS = (
+    "accuse", "accused", "accusing", "blame", "blamed", "lie", "lied", "lies", "lying",
+    "liar", "guilty", "confront", "threaten", "admit", "confess", "hiding", "culprit",
+    "your fault", "did it", "did something",
+)
+
 # Designer-written story beats. Python decides when each happens (game/story.py);
 # the AI never writes them. Each beat's text becomes a claim by its character.
 STORY_BEATS = {
@@ -163,7 +178,8 @@ STORY_BEATS = {
             "I left him there. He made me promise. The path flooded, and I told myself "
             "I'd go back in the morning. I never did."
         ),
-        "trigger": {"confronted_with_evidence": 3},
+        # Confronted (or shown evidence) while the player holds any 3 of the evidence.
+        "trigger": {"confronted_with_evidence": 3, "evidence": ORIN_EVIDENCE},
         "unlocks": "relay_station",
         "path": "A",
     },
@@ -180,9 +196,8 @@ STORY_BEATS = {
     },
 }
 
-# The evidence Orin's confession counts, by knowledge label (story: clues 2, 3, 6, 7).
-ORIN_EVIDENCE = ("clinic_log", "observatory_signal", "Sami Reed's confession", "belled_key_ring")
-
+# Beats are listed in path preference order: when several unlocking beats happened,
+# the ending uses the first one's path (story: Path A whenever Orin confessed).
 ENDING = {
     "arrival": (
         "You climb the ridge past fallen cables. Inside the relay station, Dr. Voss sits "

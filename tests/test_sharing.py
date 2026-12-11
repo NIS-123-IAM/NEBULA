@@ -98,9 +98,14 @@ class ShareRequestTests(unittest.TestCase):
                     knowledge_id = knowledge_id_for(state, label)
                     record = process_action(text, state)
                     self.assertTrue(record.accepted, record.reason)
-                    memories = state.character_memories.for_character(character_id)
+                    # Milestone 3.3: a share can set off a story beat (Sami's confession,
+                    # Mara's deduction), which adds the speaker's own claim; exactly one
+                    # item is still learned from the player.
+                    memories = [
+                        memory for memory in state.character_memories.for_character(character_id)
+                        if memory.learning_method == "informed"
+                    ]
                     self.assertEqual([memory.knowledge_id for memory in memories], [knowledge_id])
-                    self.assertEqual(memories[0].learning_method, "informed")
                     for other in CHARACTERS:
                         if other != character_id:
                             self.assertEqual(state.character_memories.for_character(other), ())

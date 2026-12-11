@@ -76,7 +76,11 @@ class LegacyClueTests(unittest.TestCase):
                     state.player_location = character["location"]
                     record = process_action(f"tell {first} about the {short_name(clue_id)}", state)
                     self.assertTrue(record.accepted, record.reason)
-                    memories = state.character_memories.for_character(character_id)
+                    # Milestone 3.3: a story beat may add the speaker's own claim.
+                    memories = [
+                        m for m in state.character_memories.for_character(character_id)
+                        if m.learning_method == "informed"
+                    ]
                     self.assertEqual([m.knowledge_id for m in memories],
                                      [clue_items(state, clue_id)[0].knowledge_id])
 
@@ -165,8 +169,9 @@ class ShareConfirmationTests(unittest.TestCase):
                     record = process_action(
                         f"tell {character['name'].split()[0]} about the {clue_id.replace('_', ' ')}", state
                     )
+                    # Milestone 3.3: story lines (a reaction, a confession) may follow.
                     self.assertEqual(
-                        record.response,
+                        record.response.split("\n")[0],
                         f"You told {character['name']} about the {clue_id.replace('_', ' ')}.",
                     )
 
