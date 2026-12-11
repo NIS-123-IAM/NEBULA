@@ -1,43 +1,68 @@
-extends Control
-## The NEBULA main screen. Presentation only: Python owns all game truth.
+extends Node2D
+## NEBULA: the walkable Lumen screen. Presentation only: Python owns all game truth.
 ##
-## Every click and typed line goes to the Python server, and the screen is
-## redrawn from the state it sends back. No rules, story or knowledge live here.
+## The player walks freely; when their feet cross into another place, the
+## screen asks the Python server to move there and shows its answer. Talking,
+## showing evidence and using spots are sent the same way. Nothing here decides
+## what is allowed or true: the screen is redrawn from the state the server sends.
 
-const OFFLINE_HELP := "Start it from the NEBULA folder with:\n\n    python server.py\n\nthen press Retry."
-const PLAYER_COLOR := Color(0.6, 0.8, 1.0)
-const NOTE_COLOR := Color(0.65, 0.65, 0.65)
-const ERROR_COLOR := Color(1.0, 0.55, 0.45)
+const REACH := 22.0
+const RETRY_DISTANCE := 24.0
+const SETTINGS_PATH := "user://settings.cfg"
+const NOTE_COLOR := Color(0.75, 0.78, 0.85)
+const HINT_COLOR := Color(1.0, 0.88, 0.5)
+const ERROR_COLOR := Color(1.0, 0.6, 0.5)
 
-## The last state the server sent. Read by the headless smoke test.
+## The last state the server sent.
 var state: Dictionary = {}
-
 var client: BridgeClient
-var map_view: MapView
+var world: World
+var player: Player
+var hud: Hud
 
-var _objective: Label
-var _status: Label
-var _location: Label
-var _people: VBoxContainer
-var _clues: Label
-var _look: Button
-var _investigate: Button
-var _new_game: Button
-var _confirm_row: HBoxContainer
-var _log: RichTextLabel
-var _text_box: LineEdit
-var _send: Button
-var _offline: PanelContainer
-var _offline_text: Label
+## Counters read by the headless tests.
+var moves_sent := 0
+var refusals := 0
+
+var _pending: Dictionary = {}
+var _last_safe := Vector2.ZERO
+var _refused_target := ""
+var _refused_at := Vector2.ZERO
+var _focus: Node2D = null
 
 
 func _ready() -> void:
+	_register_inputs()
+	world = World.new()
+	world.name = "World"
+	world.y_sort_enabled = true
+	add_child(world)
+	player = Player.new()
+	player.name = "Player"
+	world.add_child(player)
+	player.setup(world.sprite("dungeon", LumenLevel.PLAYER_ART), world.bounds_pixels())
+
+	hud = Hud.new()
+	hud.name = "Hud"
+	add_child(hud)
+	hud.joystick.moved.connect(func(direction: Vector2) -> void: player.joystick = direction)
+	hud.interact_pressed.connect(interact)
+	hud.hint_pressed.connect(ask_hint)
+	hud.dialogue_said.connect(_on_dialogue_said)
+	hud.dialogue_showed.connect(_on_dialogue_showed)
+	hud.new_game_pressed.connect(func() -> void: _request("new_game_ask", "/new-game", {}))
+	hud.new_game_answered.connect(func(answer: String) -> void:
+		_request("new_game_answer", "/new-game/answer", {"answer": answer}))
+	hud.quit_pressed.connect(func() -> void: get_tree().quit())
+	hud.retry_pressed.connect(_start)
+	hud.touch_setting_changed.connect(_save_touch_setting)
+	hud.set_touch_controls(_load_touch_setting())
+
 	client = BridgeClient.new()
 	client.base_url = _server_url()
 	add_child(client)
 	client.replied.connect(_on_replied)
 	client.unreachable.connect(_on_unreachable)
-	_build()
 	_start()
 
 
@@ -50,297 +75,261 @@ func _server_url() -> String:
 
 
 func _start() -> void:
-	_offline.visible = false
-	_set_status("Connecting to the game…")
-	client.get_json("/intro")
+	hud.hide_offline()
+	hud.set_status("Connecting…")
+	_pending = {}
+	_request("intro", "/intro", {}, true)
 
 
-# Sending what the player did.
+# Walking between places.
 
-func _send_action(kind: String, target: Variant, echo: String) -> void:
+func _physics_process(_delta: float) -> void:
+	player.frozen = _blocked()
+	if state.is_empty() or hud.offline_visible():
+		hud.set_prompt("")
+		return
+	var here: String = state["location"]["id"]
+	var at := world.area_at(player.feet())
+	if at == here:
+		_last_safe = player.global_position
+	elif at != "":
+		var retrying := at == _refused_target and player.feet().distance_to(_refused_at) < RETRY_DISTANCE
+		if _pending.is_empty() and not client.busy and not retrying:
+			_send_move(at)
+		elif _pending.get("kind", "") != "move":
+			# Not asking right now: stay on this side of the edge.
+			player.place_at(_last_safe)
+	_update_focus()
+
+
+func _send_move(target: String) -> void:
+	moves_sent += 1
+	_request("move", "/action", {"kind": "move", "target": target, "via": "walk"}, false, {"target": target})
+
+
+func _refuse_move(target: String) -> void:
+	refusals += 1
+	_refused_target = target
+	player.place_at(_last_safe)
+	_refused_at = player.feet()
+
+
+func _blocked() -> bool:
+	return (not _pending.is_empty() or state.is_empty() or hud.dialogue_open or hud.is_paused()
+		or hud.offline_visible() or hud.notebook_open() or hud.ending_open())
+
+
+# Using people and spots.
+
+func _update_focus() -> void:
+	_focus = null
+	if not _blocked():
+		for node in world.interactables_near(player.feet(), REACH):
+			if node.get_meta("place", "") == state["location"]["id"]:
+				_focus = node
+				break
+	if _focus == null:
+		hud.set_prompt("")
+	elif _focus.get_meta("kind") == "person":
+		hud.set_prompt("E: Talk to " + str(_focus.get_meta("label")))
+	else:
+		hud.set_prompt("E: " + str(_focus.get_meta("label")))
+
+
+## Use whatever is in reach: talk to a person, or use a spot.
+func interact() -> void:
+	if _blocked() or _focus == null:
+		return
+	var item_id: String = _focus.get_meta("id")
+	if _focus.get_meta("kind") == "person":
+		hud.open_dialogue(item_id, str(_focus.get_meta("label")))
+		_request("talk", "/action", {"kind": "talk", "target": item_id, "via": "interact"})
+	else:
+		_request("spot", "/action", {"kind": _focus.get_meta("action"), "via": "interact"})
+
+
+func ask_hint() -> void:
+	_request("hint", "/hint", {})
+
+
+func _on_dialogue_said(text: String) -> void:
+	_request("say", "/talk", {"character_id": hud.dialogue_person, "text": text})
+
+
+func _on_dialogue_showed(item_id: String) -> void:
+	_request("show", "/show", {"character_id": hud.dialogue_person, "item_id": item_id})
+
+
+# Requests and replies.
+
+func _request(kind: String, path: String, body: Dictionary, is_get: bool = false, extra: Dictionary = {}) -> bool:
 	if client.busy:
-		return
-	_echo(echo)
-	client.post_json("/action", {"kind": kind, "target": target})
-	_set_busy(true)
+		return false
+	var sent := client.get_json(path) if is_get else client.post_json(path, body)
+	if sent:
+		_pending = extra.duplicate()
+		_pending["kind"] = kind
+		hud.set_busy(true)
+	return sent
 
 
-func _on_location_clicked(location_id: String) -> void:
-	_send_action("move", location_id, "Travel to " + _location_name(location_id))
-
-
-func _on_talk_pressed(character_id: String, character_name: String) -> void:
-	_send_action("talk", character_id, "Talk to " + character_name)
-
-
-func _on_text_submitted(_text: String = "") -> void:
-	var text := _text_box.text.strip_edges()
-	if text.is_empty() or client.busy:
-		return
-	_text_box.clear()
-	_echo(text)
-	client.post_json("/say", {"text": text})
-	_set_busy(true)
-
-
-func _on_new_game_pressed() -> void:
-	if client.busy:
-		return
-	_echo("New game")
-	client.post_json("/new-game", {})
-	_set_busy(true)
-
-
-func _on_new_game_answer(answer: String) -> void:
-	if client.busy:
-		return
-	_echo(answer.capitalize())
-	client.post_json("/new-game/answer", {"answer": answer})
-	_set_busy(true)
-
-
-# Showing what the server replied.
-
-func _on_replied(_path: String, ok: bool, _status_code: int, data: Dictionary) -> void:
-	_set_busy(false)
+func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> void:
+	var pending := _pending
+	_pending = {}
+	hud.set_busy(false)
+	var kind: String = pending.get("kind", "")
 	if not ok:
-		_note(str(data.get("error", "The game refused that request.")), ERROR_COLOR)
-		_set_status("Connected")
+		hud.show_message(str(data.get("error", "The game refused that request.")), ERROR_COLOR)
+		if kind == "move":
+			_refuse_move(pending["target"])
+		_show_status()
 		return
+
+	var text: String = str(data.get("text", ""))
 	if data.get("new_game", false):
-		_log.clear()
-	var text: String = data.get("text", "")
-	if not text.strip_edges().is_empty():
-		_write(text.strip_edges())
-	if data.has("state"):
-		_apply_state(data["state"])
+		hud.set_paused(false)
+		hud.close_dialogue()
+		_apply_state(data["state"], true)
+		hud.show_message(str(data.get("opening", "")))
+		_describe_place()
+		return
+
+	var was_solved: bool = state.get("case_solved", false)
+	match kind:
+		"intro":
+			_apply_state(data["state"], true)
+			hud.show_message(str(data.get("opening", text)))
+			_describe_place()
+			return
+		"move":
+			_apply_state(data["state"], false)
+			hud.show_message(text)
+			if state["location"]["id"] == pending["target"]:
+				_refused_target = ""
+				_describe_place()
+				hud.banner(str(state["location"]["name"]))
+			else:
+				_refuse_move(pending["target"])
+		"talk", "say", "show":
+			_apply_state(data["state"], false)
+			if hud.dialogue_open:
+				hud.dialogue_line(text)
+			else:
+				hud.show_message(text)
+		"hint":
+			_apply_state(data["state"], false)
+			hud.show_message(text, HINT_COLOR)
+		"new_game_ask", "new_game_answer":
+			_apply_state(data["state"], false)
+			hud.set_confirming_new_game(state.get("awaiting", null) == "new_game")
+			if kind == "new_game_answer":
+				hud.show_message(text)
+		_:
+			_apply_state(data["state"], false)
+			hud.show_message(text)
+	if state.get("case_solved", false) and not was_solved:
+		hud.close_dialogue()
+		hud.show_ending(text)
 
 
 func _on_unreachable(message: String) -> void:
-	_set_busy(false)
-	_offline_text.text = message + "\n\n" + OFFLINE_HELP
-	_offline.visible = true
-	_set_status("Not connected")
+	_pending = {}
+	hud.set_busy(false)
+	hud.close_dialogue()
+	hud.show_offline(message)
+	hud.set_status("Not connected")
 
 
-func _apply_state(new_state: Dictionary) -> void:
+func _apply_state(new_state: Dictionary, respawn: bool) -> void:
 	state = new_state
-	_objective.text = str(state.get("objective", ""))
-	var here: Dictionary = state.get("location", {})
-	_location.text = "You are at: " + str(here.get("name", "?"))
-	map_view.set_locations(state.get("locations", []))
-
-	for child in _people.get_children():
-		child.queue_free()
-	var people: Array = state.get("characters_here", [])
-	if people.is_empty():
-		var nobody := Label.new()
-		nobody.text = "Nobody is here."
-		nobody.add_theme_color_override("font_color", NOTE_COLOR)
-		_people.add_child(nobody)
-	for person in people:
-		var button := Button.new()
-		var person_id: String = person.get("id", "")
-		var person_name: String = person.get("name", person_id)
-		button.text = "Talk to " + person_name
-		button.name = "Talk_" + person_id
-		button.pressed.connect(_on_talk_pressed.bind(person_id, person_name))
-		_people.add_child(button)
-
-	var clue_lines: Array = []
-	for clue in state.get("clues", []):
-		clue_lines.append("• " + str(clue.get("text", "")))
-	_clues.text = "\n".join(clue_lines) if not clue_lines.is_empty() else "Nothing yet."
-
-	_confirm_row.visible = state.get("awaiting", null) == "new_game"
-	var status := "Case solved" if state.get("case_solved", false) else "Connected"
-	if not state.get("ai_available", false):
-		status += " (local AI off: simple commands only)"
-	_set_status(status)
-	_set_busy(false)
-
-
-func _location_name(location_id: String) -> String:
+	var open_ids: Array = []
 	for place in state.get("locations", []):
-		if place.get("id", "") == location_id:
-			return str(place.get("name", location_id))
-	return location_id
+		open_ids.append(place.get("id", ""))
+	if open_ids != world.open_areas:
+		world.rebuild(open_ids)
+	world.set_people(state.get("characters", []), state.get("missing_person", null))
+	world.set_spots(state.get("locations", []))
+	hud.set_notebook(str(state.get("objective", "")), state.get("notebook", []))
+	hud.set_area(str(state["location"]["name"]))
+	var here: String = state["location"]["id"]
+	if respawn or world.area_at(player.feet()) != here:
+		# Python says where the player is; the exact spot in it is only drawn.
+		player.place_at(world.spawn_point(here))
+		_last_safe = player.global_position
+	_show_status()
 
 
-# Log helpers. Server text is added as plain text, never as markup.
-
-func _write(text: String) -> void:
-	_log.add_text(text)
-	_log.newline()
-	_log.newline()
+func _describe_place() -> void:
+	for place in state.get("locations", []):
+		if place.get("current", false):
+			hud.show_message(str(place.get("description", "")), NOTE_COLOR)
 
 
-func _echo(text: String) -> void:
-	_note("> " + text, PLAYER_COLOR)
+func _show_status() -> void:
+	if state.is_empty():
+		return
+	var status := "Case solved" if state.get("case_solved", false) else ""
+	if not state.get("ai_available", false):
+		status += (" · " if status != "" else "") + "local AI off"
+	hud.set_status(status)
 
 
-func _note(text: String, color: Color) -> void:
-	_log.push_color(color)
-	_log.add_text(text)
-	_log.pop()
-	_log.newline()
+# Keys, settings.
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause"):
+		if hud.dialogue_open:
+			hud.close_dialogue()
+		elif hud.notebook_open():
+			hud.close_notebook()
+		else:
+			hud.set_paused(not hud.is_paused())
+		get_viewport().set_input_as_handled()
+		return
+	if hud.dialogue_open or hud.is_paused() or hud.offline_visible():
+		return
+	if event.is_action_pressed("interact"):
+		interact()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("notebook"):
+		hud.toggle_notebook()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("hint"):
+		ask_hint()
+		get_viewport().set_input_as_handled()
 
 
-func _set_status(text: String) -> void:
-	_status.text = text
+func _register_inputs() -> void:
+	_add_action("move_left", [KEY_A, KEY_LEFT])
+	_add_action("move_right", [KEY_D, KEY_RIGHT])
+	_add_action("move_up", [KEY_W, KEY_UP])
+	_add_action("move_down", [KEY_S, KEY_DOWN])
+	_add_action("interact", [KEY_E, KEY_SPACE])
+	_add_action("pause", [KEY_ESCAPE])
+	_add_action("notebook", [KEY_N])
+	_add_action("hint", [KEY_H])
 
 
-func _set_busy(busy: bool) -> void:
-	for button in [_look, _investigate, _new_game, _send]:
-		button.disabled = busy
-	for child in _people.get_children():
-		if child is Button:
-			child.disabled = busy
-	for child in _confirm_row.get_children():
-		if child is Button:
-			child.disabled = busy
-	map_view.set_disabled(busy)
-	_text_box.editable = not busy
-	if busy:
-		_set_status("…")
+func _add_action(action: String, keys: Array) -> void:
+	if InputMap.has_action(action):
+		return
+	InputMap.add_action(action)
+	for key in keys:
+		var event := InputEventKey.new()
+		event.physical_keycode = key
+		InputMap.action_add_event(action, event)
 
 
-# Building the screen. Placeholder art: plain panels, boxes and labels.
-
-func _build() -> void:
-	var background := ColorRect.new()
-	background.color = Color(0.12, 0.13, 0.17)
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(background)
-
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 12)
-	add_child(margin)
-
-	var page := VBoxContainer.new()
-	page.add_theme_constant_override("separation", 8)
-	margin.add_child(page)
-
-	var header := HBoxContainer.new()
-	page.add_child(header)
-	var title := Label.new()
-	title.text = "NEBULA: Lumen"
-	title.add_theme_font_size_override("font_size", 22)
-	header.add_child(title)
-	_objective = Label.new()
-	_objective.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_objective.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	header.add_child(_objective)
-	_status = Label.new()
-	_status.add_theme_color_override("font_color", NOTE_COLOR)
-	header.add_child(_status)
-
-	var middle := HBoxContainer.new()
-	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	middle.size_flags_stretch_ratio = 1.2
-	middle.add_theme_constant_override("separation", 12)
-	page.add_child(middle)
-
-	map_view = MapView.new()
-	map_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	map_view.custom_minimum_size = Vector2(500, 260)
-	map_view.location_clicked.connect(_on_location_clicked)
-	middle.add_child(map_view)
-
-	var side := VBoxContainer.new()
-	side.custom_minimum_size = Vector2(330, 0)
-	side.add_theme_constant_override("separation", 8)
-	middle.add_child(side)
-
-	_location = Label.new()
-	_location.add_theme_font_size_override("font_size", 18)
-	_location.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	side.add_child(_location)
-
-	var actions := HBoxContainer.new()
-	side.add_child(actions)
-	_look = _button("Look around", func() -> void: _send_action("look", null, "Look around"))
-	_investigate = _button("Investigate", func() -> void: _send_action("investigate", null, "Investigate"))
-	actions.add_child(_look)
-	actions.add_child(_investigate)
-
-	side.add_child(_heading("People here"))
-	_people = VBoxContainer.new()
-	side.add_child(_people)
-
-	side.add_child(_heading("Clues"))
-	var clue_scroll := ScrollContainer.new()
-	clue_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	clue_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	side.add_child(clue_scroll)
-	_clues = Label.new()
-	_clues.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_clues.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_clues.text = "Nothing yet."
-	clue_scroll.add_child(_clues)
-
-	_new_game = _button("New game", _on_new_game_pressed)
-	side.add_child(_new_game)
-	_confirm_row = HBoxContainer.new()
-	_confirm_row.visible = false
-	side.add_child(_confirm_row)
-	var confirm_label := Label.new()
-	confirm_label.text = "Start a new game?"
-	_confirm_row.add_child(confirm_label)
-	_confirm_row.add_child(_button("Yes", _on_new_game_answer.bind("yes")))
-	_confirm_row.add_child(_button("No", _on_new_game_answer.bind("no")))
-
-	_log = RichTextLabel.new()
-	_log.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_log.scroll_following = true
-	_log.selection_enabled = true
-	_log.bbcode_enabled = false
-	_log.custom_minimum_size = Vector2(0, 220)
-	page.add_child(_log)
-
-	var input_row := HBoxContainer.new()
-	page.add_child(input_row)
-	_text_box = LineEdit.new()
-	_text_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_text_box.placeholder_text = "Speak to someone, e.g. \"Mara, what did you see?\", or type 'hint' or 'help'"
-	_text_box.text_submitted.connect(_on_text_submitted)
-	input_row.add_child(_text_box)
-	_send = _button("Send", _on_text_submitted)
-	input_row.add_child(_send)
-
-	_offline = PanelContainer.new()
-	_offline.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_offline.visible = false
-	var shade := StyleBoxFlat.new()
-	shade.bg_color = Color(0.05, 0.05, 0.08, 0.94)
-	_offline.add_theme_stylebox_override("panel", shade)
-	add_child(_offline)
-	var center := CenterContainer.new()
-	_offline.add_child(center)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 16)
-	center.add_child(box)
-	_offline_text = Label.new()
-	_offline_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_offline_text)
-	var retry := _button("Retry", _start)
-	retry.name = "Retry"
-	box.add_child(retry)
+func _load_touch_setting() -> bool:
+	var config := ConfigFile.new()
+	if config.load(SETTINGS_PATH) == OK:
+		return bool(config.get_value("controls", "touch", false))
+	return DisplayServer.is_touchscreen_available()
 
 
-func _button(text: String, action: Callable) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.pressed.connect(action)
-	return button
-
-
-func _heading(text: String) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_color_override("font_color", NOTE_COLOR)
-	return label
+func _save_touch_setting(enabled: bool) -> void:
+	hud.set_touch_controls(enabled)
+	var config := ConfigFile.new()
+	config.load(SETTINGS_PATH)
+	config.set_value("controls", "touch", enabled)
+	config.save(SETTINGS_PATH)

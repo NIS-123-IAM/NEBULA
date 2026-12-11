@@ -14,3 +14,13 @@ config/features=PackedStringArray("4.8")
 
 window/size/viewport_width=1280
 window/size/viewport_height=800
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[input_devices]
+
+pointing/emulate_mouse_from_touch=false
+
+[rendering]
+
+textures/canvas_textures/default_texture_filter=0

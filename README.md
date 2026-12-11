@@ -30,8 +30,9 @@ discover clues without selecting a predefined mission path.
 - `saves/` is the default save location; the save file is generated when you play.
 - `server.py` serves the game to the Godot screen as a local JSON service; `game/bridge.py`
   holds its endpoints. `game/save_lock.py` lets only one game process use the save.
-- `godot/` is the Godot 4 project for the 2D screen. It is presentation only: it draws
-  what the Python server sends and sends what the player does.
+- `godot/` is the Godot 4 project for the walkable 2D screen. It is presentation only:
+  it draws what the Python server sends and sends what the player does. Its art is
+  Kenney's CC0 packs; see `godot/ASSETS.md`.
 
 ## Run
 
@@ -63,7 +64,7 @@ observatory.
 
 The Godot screen needs the Python server running; Python owns all game truth.
 
-1. Start Ollama (optional: without it, typed input falls back to simple commands).
+1. Start Ollama (optional: without it, characters answer with their designer lines).
 2. From this folder, start the server and leave it running:
 
    ```sh
@@ -74,10 +75,22 @@ The Godot screen needs the Python server running; Python owns all game truth.
    start Godot with `-- --port=N` (for example `Godot.exe --path godot -- --port=N`).
 3. Open `godot/project.godot` in Godot 4.8 (Import, then select the file) and press Play (F5).
 
-Click a place on the map to travel; the game explains the route if it isn't next door.
-Use Look around and Investigate, click a person to talk, and type in the box at the
-bottom to speak to someone ("Sami, what did you hear?") or ask for a `hint`. New game
-asks first and keeps the current save as a dated backup.
+Lumen is a top-down map: Town Square, the road to the North Clinic, the hill path to
+the Hilltop Observatory, and a ridge path blocked by storm debris.
+
+| Control | Keyboard | Touch |
+| --- | --- | --- |
+| Walk | WASD or arrow keys | On-screen joystick |
+| Talk to someone, use an object | E or Space when the prompt shows | Interact button |
+| Notebook (clues and statements) | N | Notebook button |
+| Hint | H | Hint button |
+| Pause menu (New game, touch controls, Quit) | Esc | Menu button |
+
+Walking into the next place asks the game to move you there; if it refuses, you stay
+put and its reply is shown. Talking opens a dialogue box: type what you say, and use
+Show to present a clue or statement from your notebook. Typing is only for talking.
+The touch controls appear on touch screens; turn them on from the pause menu to try
+them with the mouse. New game asks first and keeps the current save as a dated backup.
 
 The terminal game and the server share `saves/game_state.json`, and only one of them
 can run at a time. If the server isn't running, the Godot screen says so; start it
