@@ -237,9 +237,27 @@ def is_character_location_question(raw_text: str) -> bool:
     )
 
 
+_EVERYONE = re.compile(r"\b(?:everyone|everybody|the\s+others|others|other\s+people|all\s+the\s+characters)\b")
+
+
+def is_everyone_question(raw_text: str) -> bool:
+    """ "Where is everyone?", "where are the others", "others location"."""
+    text = _normalize(raw_text)
+    return bool(_EVERYONE.search(text) and re.search(r"\b(?:where|location|locations)\b", text))
+
+
+def _everyone_answer(state: GameState) -> str:
+    # Characters only: the missing person is never listed.
+    return " ".join(_character_location_answer(character_id, state) for character_id in CHARACTERS)
+
+
 def is_standalone_question(raw_text: str) -> bool:
     """Questions answered deterministically; they never continue a clarification."""
-    return is_route_question(raw_text) or is_character_location_question(raw_text)
+    return (
+        is_route_question(raw_text)
+        or is_character_location_question(raw_text)
+        or is_everyone_question(raw_text)
+    )
 
 
 def _last_talk_target(state: GameState) -> str | None:
@@ -396,6 +414,121 @@ def _within_one_edit(first: str, second: str) -> bool:
                 row[j] = min(row[j], rows[i - 2][j - 2] + 1)
         rows.append(row)
     return rows[-1][-1] <= 1
+
+
+# Verbs whose close typos are corrected ("tlak" -> talk, "investgate" -> investigate).
+# Only the first word is checked, only verbs of four or more letters, and never
+# a word the game already understands or that could fit two verbs.
+_CORE_VERBS = (
+    "talk", "speak", "look", "investigate", "search", "examine", "inspect", "travel",
+    "walk", "move", "head", "tell", "show", "inform", "confront", "accuse", "question", "hint",
+)
+_KNOWN_FIRST_WORDS = frozenset({
+    "what", "whats", "when", "where", "which", "while", "have", "make", "take", "lock", "love",
+    "more", "mode", "tale", "tall", "tail", "hear", "here", "held", "help", "hello", "heal",
+    "well", "sell", "fell", "yell", "told", "took", "book", "cook", "hook", "shop", "stop",
+    "snow", "shot", "shoe", "slow", "live", "give", "gave", "save", "seat", "search", "teach",
+    "reach", "peach", "beach", "then", "than", "they", "them", "this", "that", "mind",
+    "hunt", "hits", "hind", "mint", "info", "lead", "read", "dead", "tank", "task", "fact",
+    "most", "mope", "mover", "salk", "peak", "speck", "quest", "inhale", "leak", "had",
+})
+
+
+def _correct_verb_typo(raw_text: str) -> str:
+    match = re.match(r"\s*([A-Za-z]+)(.*)$", raw_text, re.DOTALL)
+    if not match:
+        return raw_text
+    word, rest = match.group(1), match.group(2)
+    lowered = word.lower()
+    if len(lowered) < 3 or lowered in _CORE_VERBS or lowered in _KNOWN_FIRST_WORDS:
+        return raw_text
+    if lowered in _NAME_WORDS or any(
+        lowered in _normalize(alias).split()
+        for location in LOCATIONS.values()
+        for alias in (location["name"], *location["aliases"])
+    ):
+        return raw_text
+    close = [
+        verb for verb in _CORE_VERBS
+        if len(verb) >= 4 and _within_one_edit(lowered, verb)
+        # A three-letter word is a typo only if it keeps the verb's ends ("lok", "tel"),
+        # so "how" never becomes "show".
+        and (len(lowered) > 3 or (lowered[0] == verb[0] and lowered[-1] == verb[-1]))
+    ]
+    if len(close) != 1:
+        return raw_text
+    return close[0] + rest
+
+
+_NAME_SLOTS = (
+    re.compile(r"^(?:talk|speak)\s+(?:to|with)\s+([a-z]+)\b"),
+    re.compile(r"^(?:ask|question|confront|accuse|tell|show|inform|greet)\s+([a-z]+)\b"),
+    re.compile(r"^where\s+(?:is|s)\s+([a-z]+)\b"),
+    re.compile(r"^(?:hey|hi|hello)\s+([a-z]+)\b"),
+)
+_YES = frozenset({"yes", "y", "yeah", "yep", "yup", "sure", "correct", "right", "ok", "okay", "yes please"})
+
+
+def _name_words() -> dict[str, set[str]]:
+    words: dict[str, set[str]] = {}
+    for character_id, character in CHARACTERS.items():
+        for alias in (character["name"], *character["aliases"]):
+            for word in _normalize(alias).split():
+                if len(word) >= 4:
+                    words.setdefault(word, set()).add(character_id)
+    return words
+
+
+_NAME_WORDS = _name_words()
+
+
+def _name_typo(raw_text: str) -> tuple[str, set[str]] | None:
+    """A misspelt name in a person slot ("talk to mra"): (typed word, candidate IDs)."""
+    if _mentioned_ids(raw_text, CHARACTERS) or _mentions_missing_person(raw_text):
+        return None
+    text = _normalize(raw_text)
+    words = [match.group(1) for pattern in _NAME_SLOTS if (match := pattern.match(text))]
+    vocative = re.match(r"\s*([a-z]+)\s*,", raw_text.lower())
+    if vocative:
+        words.append(vocative.group(1))
+    for word in words:
+        if len(word) < 3 or word in _NAME_WORDS:
+            continue
+        candidates = {
+            character_id
+            for name_word, ids in _NAME_WORDS.items()
+            if _within_one_edit(word, name_word)
+            for character_id in ids
+        }
+        if candidates:
+            return word, candidates
+    return None
+
+
+def _name_typo_record(
+    raw_text: str, state: GameState, ai_manager, clarification: str | None
+) -> ActionRecord | None:
+    """Ask "Did you mean Mara Vale?" and act on a yes; never guess between two people."""
+    typo = _name_typo(raw_text)
+    if typo is None:
+        return None
+    word, candidates = typo
+    if len(candidates) > 1:
+        names = sorted(CHARACTERS[character_id]["name"] for character_id in candidates)
+        answer = f"I'm not sure who you mean: {' or '.join(names)}? Please use their name."
+        return _record_interpretation(
+            raw_text, Action(raw_text, "unknown"), Validation(False, answer), answer, state
+        )
+    character_id = next(iter(candidates))
+    name = CHARACTERS[character_id]["name"]
+    if clarification is None:
+        return _clarification_record(raw_text, state, f"Did you mean {name}?")
+    if " ".join(_normalize(clarification).split()) in _YES:
+        first = _normalize(name).split()[0]
+        corrected = re.sub(rf"(?i)\b{re.escape(word)}\b", first, raw_text, count=1)
+        return process_action(corrected, state, ai_manager)
+    answer = "All right, nothing was done."
+    return _record_interpretation(raw_text, Action(raw_text, "unknown"), Validation(False, answer), answer, state)
 
 
 def classify_control_word(raw_text: str) -> str | None:
@@ -1619,6 +1752,21 @@ def process_action(
             Action(raw_text, "unknown"),
             Validation(False, "The case is solved."),
             CASE_SOLVED_REPLY,
+            state,
+        )
+
+    raw_text = _correct_verb_typo(raw_text)
+
+    name_typo = _name_typo_record(raw_text, state, ai_manager, clarification)
+    if name_typo is not None:
+        return name_typo
+
+    if is_everyone_question(raw_text):
+        return _record_interpretation(
+            raw_text,
+            Action(raw_text, "where"),
+            Validation(True, "Location information only; no world state was changed."),
+            _everyone_answer(state),
             state,
         )
 
