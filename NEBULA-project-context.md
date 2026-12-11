@@ -100,7 +100,7 @@ Stage 1 scope stays small: these three locations, three characters and one myste
 - **Phase 1 prototype:** terminal game, three locations, three characters, clues, versioned saves.
 - **Local AI integration:** Ollama interprets natural language into validated actions, including compound actions, negation handling and clarification questions.
 - **Milestone 3.2 (implemented, under verification):** character-specific knowledge and memory.
-- **Milestone 3.3 (done, 286 tests):** the Lumen story from NEBULA-story.md, playable to the end without the AI. The Old Relay Station opens by Path A (Orin confesses when confronted while the player holds 3 of 4 pieces of evidence) or Path B (Mara names it when told about the signal); finding Voss shows the ending for that path. NPCs answer in character with AI lines built from their own memories, which Python validates against secret term lists before they are shown, falling back to designer lines. Also: name and verb typo handling, "where is everyone", and tiered designer hints. Save schema v4.
+- **Milestone 3.3 (done, 312 tests):** the Lumen story from NEBULA-story.md, playable to the end without the AI. The Old Relay Station opens by Path A (Orin confesses when confronted while the player holds 3 of 4 pieces of evidence) or Path B (Mara names it when told about the signal); finding Voss shows the ending for that path. NPCs answer in character with AI lines built from their own memories, which Python validates against secret term lists before they are shown, falling back to designer lines. Also: name and verb typo handling, "where is everyone", and tiered designer hints. Save schema v4.
 
 ### Fix first
 **Milestone 3.2 verification findings**

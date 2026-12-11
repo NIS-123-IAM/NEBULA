@@ -10,7 +10,7 @@ import unittest
 from tests.content_sets import OPEN_AT_START, open_connections_at_start
 from game.ai.contracts import ActionProposal, Interpretation
 from game.content import LOCATIONS
-from game.engine import apply_action, process_action, validate_action
+from game.engine import apply_action, process_action, shortest_route, validate_action
 from game.models import Action, GameState
 from game.state import new_game_state
 
@@ -115,13 +115,14 @@ class RouteTests(unittest.TestCase):
                 before = world_snapshot(state)
                 record = process_action(f"go to {LOCATIONS[target]['name']}", state)
                 self.assertFalse(record.accepted)
-                reachable = ", ".join(
-                    LOCATIONS[place]["name"] for place in open_connections_at_start(origin)
-                )
+                # Part H1: an open place that isn't next door gets its shortest route.
+                route = shortest_route(origin, target, state)
+                stops = ", then ".join(LOCATIONS[place]["name"] for place in route[:-1])
                 self.assertEqual(
                     record.reason,
                     f"There is no direct route to {LOCATIONS[target]['name']} from "
-                    f"{LOCATIONS[origin]['name']}. From here you can go to: {reachable}.",
+                    f"{LOCATIONS[origin]['name']}. To reach the {LOCATIONS[target]['name']}, "
+                    f"go to {stops}.",
                 )
                 self.assertEqual(world_snapshot(state), before)
 

@@ -2,6 +2,7 @@
 
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 import tempfile
 from typing import Any
@@ -11,6 +12,29 @@ from game.models import GameState
 SCHEMA_VERSION = 4
 # Schema 3 has the same fields; schema 4 adds story event types only.
 STRICT_VERSIONS = (3, 4)
+
+
+def backup_save(path: str | Path, now: datetime | None = None) -> Path | None:
+    """Rename the save to <name>_<date>_<time>.json beside it, for a new game.
+
+    Nothing is deleted or overwritten: an existing backup name gets a numbered
+    suffix instead. Returns the backup's path, or None when there is no save.
+    """
+    save_path = Path(path)
+    if not save_path.exists():
+        return None
+    stamp = (now or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
+    for attempt in range(1, 1000):
+        suffix = "" if attempt == 1 else f"_{attempt}"
+        backup = save_path.with_name(f"{save_path.stem}_{stamp}{suffix}{save_path.suffix}")
+        if backup.exists():
+            continue
+        try:
+            os.rename(save_path, backup)  # raises rather than replace on Windows
+        except FileExistsError:
+            continue
+        return backup
+    raise OSError(f"Could not find a free backup name for {save_path}.")
 
 
 def save_game(state: GameState, path: str | Path) -> None:

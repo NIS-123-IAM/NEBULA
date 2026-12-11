@@ -22,6 +22,7 @@ HELP_TEXT = (
     "Try actions such as 'look around', 'go to the clinic', 'talk to Mara', or 'investigate'.\n"
     "Ask for directions with 'how do I get to the observatory?', or 'where is everyone?'.\n"
     "Speak to someone directly, like 'Sami, what did you hear?'. Type 'hint' if you're stuck.\n"
+    "Type 'new game' to start again; your current save is kept as a backup.\n"
     "Type 'help' for these examples, 'cancel' to drop a question, or 'quit' (or 'q') to save and exit."
 )
 CANCELLED = "Clarification cancelled; no world state was changed."
@@ -33,13 +34,22 @@ _HINT_REQUESTS = ("hint", "hints", "a hint", "give me a hint", "i need a hint", 
 _HINT_PREFIX = "Hint: "
 
 
+NEW_GAME_WORDS = ("new game", "start a new game", "start over", "restart")
+NEW_GAME_QUESTION = "Start a new game? Your current save will be kept as a backup. (yes/no)"
+NEW_GAME_KEPT = "All right, your current game continues."
+_YES_WORDS = ("yes", "y", "yeah", "yep", "sure", "ok", "okay")
+_NO_WORDS = ("no", "n", "nope", "not now")
+
+
 @dataclass(frozen=True)
 class SessionOutput:
-    """What the terminal should print, and whether to save or exit."""
+    """What the terminal should print, and whether to save, exit or start over."""
 
     text: str | None = None
     save: bool = False
     quit: bool = False
+    # The player confirmed a new game: back up the save and start fresh.
+    new_game: bool = False
 
 
 class InputSession:
@@ -49,6 +59,7 @@ class InputSession:
         self.state = state
         self.ai_manager = ai_manager
         self.pending: str | None = None
+        self.confirming_new_game = False
         self.hints = HintTracker(state)
         self._played = False
 
@@ -67,6 +78,19 @@ class InputSession:
         text = raw_text.strip()
         if not text:
             return SessionOutput()
+
+        if self.confirming_new_game:
+            self.confirming_new_game = False
+            answer = " ".join(text.lower().rstrip("!.? ").split())
+            if answer in _YES_WORDS:
+                return SessionOutput(new_game=True)
+            if answer in _NO_WORDS:
+                return SessionOutput(NEW_GAME_KEPT)
+            # Anything else drops the question and is handled as a normal input.
+        if " ".join(text.lower().rstrip("!.? ").split()) in NEW_GAME_WORDS:
+            self.pending = None
+            self.confirming_new_game = True
+            return SessionOutput(NEW_GAME_QUESTION)
 
         control = classify_control_word(text)
         if control == "quit":

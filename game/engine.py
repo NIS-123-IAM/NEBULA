@@ -110,6 +110,11 @@ def _no_route_reason(origin: str, target: str, state: GameState | None = None) -
         f"There is no direct route to {LOCATIONS[target]['name']} "
         f"from {LOCATIONS[origin]['name']}."
     )
+    route = shortest_route(origin, target, state) if is_location_open(state, target) else None
+    if route:
+        # The stops on the way; the destination itself is the last step.
+        stops = ", then ".join(LOCATIONS[place]["name"] for place in route[:-1])
+        return f"{message} To reach the {LOCATIONS[target]['name']}, go to {stops}."
     if reachable:
         return f"{message} From here you can go to: {reachable}."
     return f"{message} There are no routes out of here."
@@ -146,7 +151,10 @@ def shortest_route(origin: str, target: str, state: GameState | None = None) -> 
 
 _ROUTE_QUESTION = re.compile(
     r"\b(?:how\s+(?:(?:do|can|should|would|could|will|shall|might)\s+(?:i|we)\s+|to\s+)"
-    r"(?:get|go|reach|travel|walk|head)|which\s+way|what(?:\s+is|\s+s)?\s+the\s+(?:way|route))\b"
+    r"(?:get|go|reach|travel|walk|head)|which\s+way|what(?:\s+is|\s+s)?\s+the\s+(?:way|route)"
+    # "from which location (can) I go to X", "from where can I reach X"
+    r"|from\s+(?:which|what|where)\b"
+    r"|(?:which|what)\s+(?:location|place)s?\s+(?:leads?|goes|go|connects?)\s+to)\b"
 )
 
 
@@ -202,7 +210,8 @@ def _character_location_answer(character_id: str, state: GameState) -> str:
     return f"{character['name']} is at {LOCATIONS[character['location']]['name']}."
 
 
-CASE_SOLVED_REPLY = f"{ENDING['solved']} Type 'quit' to leave Lumen."
+NEW_GAME_PROMPT = "Type 'new game' to play again."
+CASE_SOLVED_REPLY = f"{ENDING['solved']} Type 'new game' to play again, or 'quit' to leave Lumen."
 
 MISSING_PERSON_ANSWER = (
     f"Nobody knows where {MISSING_PERSON['short_name']} is — "
@@ -506,6 +515,34 @@ def _name_typo(raw_text: str) -> tuple[str, set[str]] | None:
     return None
 
 
+def _did_you_mean_record(
+    raw_text: str,
+    state: GameState,
+    ai_manager,
+    clarification: str | None,
+    word: str,
+    candidates: dict[str, str],
+    ambiguous: str,
+) -> ActionRecord:
+    """Ask "Did you mean X?" for one candidate name and act on a yes; never pick between two.
+
+    ``candidates`` maps each candidate's display name to the word that replaces the typo.
+    """
+    if len(candidates) > 1:
+        answer = f"I'm not sure which {ambiguous} you mean: {' or '.join(sorted(candidates))}? Please use the name."
+        return _record_interpretation(
+            raw_text, Action(raw_text, "unknown"), Validation(False, answer), answer, state
+        )
+    name, replacement = next(iter(candidates.items()))
+    if clarification is None:
+        return _clarification_record(raw_text, state, f"Did you mean {name}?")
+    if " ".join(_normalize(clarification).split()) in _YES:
+        corrected = re.sub(rf"(?i)\b{re.escape(word)}\b", replacement, raw_text, count=1)
+        return process_action(corrected, state, ai_manager)
+    answer = "All right, nothing was done."
+    return _record_interpretation(raw_text, Action(raw_text, "unknown"), Validation(False, answer), answer, state)
+
+
 def _name_typo_record(
     raw_text: str, state: GameState, ai_manager, clarification: str | None
 ) -> ActionRecord | None:
@@ -513,23 +550,90 @@ def _name_typo_record(
     typo = _name_typo(raw_text)
     if typo is None:
         return None
+    word, ids = typo
+    candidates = {
+        CHARACTERS[character_id]["name"]: _normalize(CHARACTERS[character_id]["name"]).split()[0]
+        for character_id in ids
+    }
+    return _did_you_mean_record(raw_text, state, ai_manager, clarification, word, candidates, "person")
+
+
+_MOVE_VERBS = r"(?:go|move|travel|walk|head|run|return)"
+# Words in a move request that are never a place name, even if close to one.
+_PLACE_FILLER = frozenset({
+    "then", "back", "over", "into", "after", "that", "from", "reach", "which", "where",
+    "place", "location", "there", "here", "have", "should", "could", "would", "with",
+    "this", "next", "first", "straight", "please", "again", "towards", "toward",
+})
+
+
+def _place_typo(raw_text: str, state: GameState) -> tuple[str, dict[str, str]] | None:
+    """A misspelt open place in a move or route request ("go to clinc").
+
+    Only open places are suggested, so a typo never reveals a locked one.
+    """
+    text = _normalize(raw_text)
+    if not (re.match(rf"{_MOVE_VERBS}\b", text) or is_route_question(raw_text)):
+        return None
+    known = {
+        word
+        for location in LOCATIONS.values()
+        for alias in (location["name"], *location["aliases"])
+        for word in _normalize(alias).split()
+    }
+    open_words: dict[str, set[str]] = {}
+    for location_id in open_locations(state):
+        location = LOCATIONS[location_id]
+        for alias in (location["name"], *location["aliases"]):
+            for word in _normalize(alias).split():
+                if len(word) >= 4:
+                    open_words.setdefault(word, set()).add(location_id)
+    for word in text.split():
+        if len(word) < 4 or word in known or word in _PLACE_FILLER or word in _NAME_WORDS:
+            continue
+        if word in _CORE_VERBS or word in _KNOWN_FIRST_WORDS:
+            continue
+        candidates: dict[str, str] = {}
+        for place_word, ids in open_words.items():
+            if _within_one_edit(word, place_word):
+                for location_id in ids:
+                    candidates.setdefault(LOCATIONS[location_id]["name"], place_word)
+        if candidates:
+            return word, candidates
+    return None
+
+
+def _place_typo_record(
+    raw_text: str, state: GameState, ai_manager, clarification: str | None
+) -> ActionRecord | None:
+    typo = _place_typo(raw_text, state)
+    if typo is None:
+        return None
     word, candidates = typo
-    if len(candidates) > 1:
-        names = sorted(CHARACTERS[character_id]["name"] for character_id in candidates)
-        answer = f"I'm not sure who you mean: {' or '.join(names)}? Please use their name."
-        return _record_interpretation(
-            raw_text, Action(raw_text, "unknown"), Validation(False, answer), answer, state
-        )
-    character_id = next(iter(candidates))
-    name = CHARACTERS[character_id]["name"]
-    if clarification is None:
-        return _clarification_record(raw_text, state, f"Did you mean {name}?")
-    if " ".join(_normalize(clarification).split()) in _YES:
-        first = _normalize(name).split()[0]
-        corrected = re.sub(rf"(?i)\b{re.escape(word)}\b", first, raw_text, count=1)
-        return process_action(corrected, state, ai_manager)
-    answer = "All right, nothing was done."
-    return _record_interpretation(raw_text, Action(raw_text, "unknown"), Validation(False, answer), answer, state)
+    return _did_you_mean_record(raw_text, state, ai_manager, clarification, word, candidates, "place")
+
+
+_MOVE_SPLIT = re.compile(r"\s*\b(?:and\s+then|and|then|after\s+that)\b\s*")
+
+
+def _move_sequence(raw_text: str) -> tuple[ActionProposal, ...]:
+    """ "go to A and then (go) to B": every part a named place, else ()."""
+    text = _normalize(raw_text)
+    if not re.match(rf"{_MOVE_VERBS}\b", text):
+        return ()
+    parts = [part for part in _MOVE_SPLIT.split(text) if part.strip()]
+    if len(parts) < 2:
+        return ()
+    proposals = []
+    for part in parts:
+        place = re.sub(
+            rf"^(?:{_MOVE_VERBS}\s+)?(?:(?:back|over|on)\s+)?(?:(?:to|into)\s+)?", "", part.strip()
+        ).strip()
+        target = _canonical_location_target(place)
+        if target not in LOCATIONS:
+            return ()
+        proposals.append(ActionProposal("move", target))
+    return tuple(proposals)
 
 
 def classify_control_word(raw_text: str) -> str | None:
@@ -970,7 +1074,7 @@ def _solve_case(state: GameState) -> list[str]:
     lines = [ENDING["arrival"], ENDING["greeting"]]
     if path and f"path_{path.lower()}" in ENDING:
         lines.append(ENDING[f"path_{path.lower()}"])
-    lines.extend((ENDING["notebook"], ENDING["closing"], ENDING["solved"]))
+    lines.extend((ENDING["notebook"], ENDING["closing"], ENDING["solved"], NEW_GAME_PROMPT))
     return lines
 
 
@@ -1699,7 +1803,9 @@ def _apply_interpretation(
     return _record_interpretation(record_text, action, validation, response, state, draft)
 
 
-def _apply_sequence(raw_text: str, proposed_actions: tuple, state: GameState) -> ActionRecord:
+def _apply_sequence(
+    raw_text: str, proposed_actions: tuple, state: GameState, failure_prefix: str = ""
+) -> ActionRecord:
     """Validate ordered steps against a draft state, then commit them atomically."""
     draft = _draft_world_state(state)
     responses = []
@@ -1711,7 +1817,7 @@ def _apply_sequence(raw_text: str, proposed_actions: tuple, state: GameState) ->
         if not validation.allowed:
             sequence_action = Action(raw_text, "sequence")
             return _record_interpretation(
-                raw_text, sequence_action, validation, validation.reason, state
+                raw_text, sequence_action, validation, failure_prefix + validation.reason, state
             )
         story_lines = _apply_validated_action(action, draft)
         responses.append(generate_story_response(action, validation, draft))
@@ -1789,6 +1895,10 @@ def _process_action(
     if name_typo is not None:
         return name_typo
 
+    place_typo = _place_typo_record(raw_text, state, ai_manager, clarification)
+    if place_typo is not None:
+        return place_typo
+
     if is_everyone_question(raw_text):
         return _record_interpretation(
             raw_text,
@@ -1855,6 +1965,12 @@ def _process_action(
         return _record_interpretation(
             raw_text, Action(raw_text, "unknown"), Validation(False, reply), reply, state
         )
+
+    moves = _move_sequence(raw_text)
+    if moves:
+        # Deterministic: each step is validated against the draft, all or nothing.
+        # A failed step names where the route breaks, which may be a later stop.
+        return _apply_sequence(raw_text, moves, state, failure_prefix="You haven't moved. ")
 
     information_fallback = _information_fallback(raw_text, state, clarification)
     if isinstance(information_fallback, str):

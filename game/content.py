@@ -31,7 +31,7 @@ LOCATIONS = {
     "town_square": {
         "name": "Town Square",
         "description": "A rain-darkened square surrounded by shuttered shops.",
-        "aliases": ("square", "town square", "plaza"),
+        "aliases": ("square", "town square", "plaza", "town"),
         "connections": ("clinic",),
         "clue_id": "square_notice",
         "clue_text": "A damp notice says Dr. Voss was expected at the clinic after dusk.",

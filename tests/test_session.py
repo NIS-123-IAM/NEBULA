@@ -70,8 +70,9 @@ class TranscriptTests(unittest.TestCase):
         output = session.handle("go to Town Square")
         self.assertEqual(
             output.text,
+            # Part H1: the shortest route is added.
             "There is no direct route to Town Square from Hilltop Observatory. "
-            "From here you can go to: North Clinic.",
+            "To reach the Town Square, go to North Clinic.",
         )
         self.assertIsNone(session.pending)
 
