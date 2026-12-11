@@ -263,6 +263,66 @@ SECRETS = (
     },
 )
 
+# Tiered hints from the story (vague, clearer, direct). The first main stage not yet
+# done is the player's current stage. A "fallback" stage (Path B, the safety net) is
+# offered once the current stage's hints have all been shown and the player knows
+# everything in its ``requires``. ``done_when`` lists
+# alternatives: knowing any of some labels, a beat having happened, or a place open.
+# Hints never say Orin is guilty and never say where Voss is.
+HINTS = (
+    {
+        "id": "start",
+        "done_when": ({"knows_any": ("square_notice", "clinic_log", "observatory_signal")},),
+        "levels": (
+            "Someone in the square might have seen a notice.",
+            "Try investigating where you stand.",
+            "Investigate the Town Square.",
+        ),
+    },
+    {
+        "id": "no_suspect",
+        "done_when": ({"beat": "sami_confession"}, {"open": "relay_station"}),
+        "levels": (
+            "Who was at the clinic when Voss arrived?",
+            "Sami seems nervous. Maybe give him a chance to talk.",
+            "Talk to Sami again, or show him the torn log.",
+        ),
+    },
+    {
+        "id": "sami_stuck",
+        "done_when": ({"knows_any": ("belled_key_ring",)}, {"open": "relay_station"}),
+        "levels": (
+            "Sami heard something that night.",
+            "A small bell. Where have you seen one?",
+            "Look around the Hilltop Observatory.",
+        ),
+    },
+    {
+        "id": "orin_slip",
+        "done_when": ({"beat": "orin_confession"}, {"open": "relay_station"}),
+        "levels": (
+            "Who in Lumen records every signal?",
+            "Orin catalogs every signal. Can the source really be unclear?",
+            "Confront Orin with the bell, the torn log and the signal.",
+        ),
+    },
+    {
+        "id": "find_location",
+        "fallback": True,
+        # Path B needs the signal, so its hints wait until the player has it.
+        "requires": ("observatory_signal",),
+        "done_when": ({"open": "relay_station"},),
+        "levels": (
+            "Mara knows Lumen better than anyone.",
+            "Tell Mara where the signal came from.",
+            "Tell Mara about the observatory signal.",
+        ),
+    },
+)
+
+# Inputs in a row without story progress before a hint is offered unasked.
+HINT_AFTER_INPUTS = 6
+
 # Beats are listed in path preference order: when several unlocking beats happened,
 # the ending uses the first one's path (story: Path A whenever Orin confessed).
 ENDING = {

@@ -7,17 +7,30 @@ the engine or the AI, and a clarification gets at most one follow-up answer.
 from dataclasses import dataclass
 
 from game.ai.manager import AIManager
-from game.engine import NEGATION_QUESTION, classify_control_word, is_standalone_question, process_action
+from game.engine import (
+    NEGATION_QUESTION,
+    _correct_verb_typo,
+    classify_control_word,
+    is_standalone_question,
+    process_action,
+)
+from game.hints import HintTracker
 from game.models import GameState
+from game.story import case_solved
 
 HELP_TEXT = (
     "Try actions such as 'look around', 'go to the clinic', 'talk to Mara', or 'investigate'.\n"
-    "Ask for directions with 'how do I get to the observatory?'.\n"
+    "Ask for directions with 'how do I get to the observatory?', or 'where is everyone?'.\n"
+    "Speak to someone directly, like 'Sami, what did you hear?'. Type 'hint' if you're stuck.\n"
     "Type 'help' for these examples, 'cancel' to drop a question, or 'quit' (or 'q') to save and exit."
 )
 CANCELLED = "Clarification cancelled; no world state was changed."
 NOTHING_TO_CANCEL = "There's nothing to cancel."
 UNRESOLVED = "I still couldn't work out that request, so I've dropped it. No world state was changed."
+_HINT_REQUESTS = ("hint", "hints", "a hint", "give me a hint", "i need a hint", "need a hint")
+
+
+_HINT_PREFIX = "Hint: "
 
 
 @dataclass(frozen=True)
@@ -36,8 +49,21 @@ class InputSession:
         self.state = state
         self.ai_manager = ai_manager
         self.pending: str | None = None
+        self.hints = HintTracker(state)
+        self._played = False
 
     def handle(self, raw_text: str) -> SessionOutput:
+        self._played = False
+        output = self._handle(raw_text)
+        # Only inputs the game acted on count toward a hint; control words don't.
+        if not self._played or output.text is None:
+            return output
+        hint = self.hints.after_input(self.state)
+        if hint is None:
+            return output
+        return SessionOutput(f"{output.text}\n\n{_HINT_PREFIX}{hint}", save=output.save)
+
+    def _handle(self, raw_text: str) -> SessionOutput:
         text = raw_text.strip()
         if not text:
             return SessionOutput()
@@ -52,9 +78,13 @@ class InputSession:
             return SessionOutput(CANCELLED)
         if text.lower() == "help":
             return SessionOutput(HELP_TEXT)
+        if _correct_verb_typo(text).lower().rstrip("!.? ") in _HINT_REQUESTS and not case_solved(self.state):
+            self.pending = None
+            return SessionOutput(f"{_HINT_PREFIX}{self.hints.next_hint(self.state)}")
 
         if self.pending is not None and not is_standalone_question(text):
             original, self.pending = self.pending, None
+            self._played = True
             record = process_action(original, self.state, self.ai_manager, clarification=text)
             if record.kind == "clarification":
                 # One follow-up only: never ask a question about a question.
@@ -62,6 +92,7 @@ class InputSession:
             return SessionOutput(record.response, save=True)
 
         self.pending = None
+        self._played = True
         record = process_action(text, self.state, self.ai_manager)
         # A negated request must be rephrased as a new request, so it is not held
         # for a follow-up answer that could never resolve it.
