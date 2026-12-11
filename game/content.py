@@ -10,6 +10,17 @@ OPENING = (
 
 START_LOCATION = "town_square"
 
+# The person the player is looking for. Not a character the player can meet:
+# his whereabouts are the mystery, so the game never reveals a location for him.
+MISSING_PERSON = {
+    "name": "Dr. Elian Voss",
+    "short_name": "Dr. Voss",
+    "aliases": (
+        "voss", "elian", "elian voss", "dr voss", "doctor voss", "dr elian voss",
+        "doctor", "the doctor", "scientist", "the scientist",
+    ),
+}
+
 LOCATIONS = {
     "town_square": {
         "name": "Town Square",

@@ -7,7 +7,7 @@ the engine or the AI, and a clarification gets at most one follow-up answer.
 from dataclasses import dataclass
 
 from game.ai.manager import AIManager
-from game.engine import NEGATION_QUESTION, classify_control_word, is_route_question, process_action
+from game.engine import NEGATION_QUESTION, classify_control_word, is_standalone_question, process_action
 from game.models import GameState
 
 HELP_TEXT = (
@@ -53,7 +53,7 @@ class InputSession:
         if text.lower() == "help":
             return SessionOutput(HELP_TEXT)
 
-        if self.pending is not None and not is_route_question(text):
+        if self.pending is not None and not is_standalone_question(text):
             original, self.pending = self.pending, None
             record = process_action(original, self.state, self.ai_manager, clarification=text)
             if record.kind == "clarification":

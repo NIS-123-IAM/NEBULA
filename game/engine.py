@@ -1,12 +1,13 @@
 """Action interpretation, world-rule validation, and story response handling."""
 
+import difflib
 import json
 import re
 from dataclasses import dataclass
 
 from game.ai.contracts import AIRequest, AIUnavailableError, ActionProposal, Interpretation
 from game.ai.manager import AIManager
-from game.content import CHARACTERS, LOCATIONS, OBJECTIVE
+from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, OBJECTIVE, START_LOCATION
 from game.models import Action, ActionRecord, GameState
 from game.state import (
     character_memory_context,
@@ -164,6 +165,178 @@ def _route_answer(raw_text: str, state: GameState) -> tuple[str | None, str]:
     return target, "Go to " + ", then ".join(steps) + "."
 
 
+def _elsewhere_reason(character_id: str) -> str:
+    name = CHARACTERS[character_id]["name"]
+    place = LOCATIONS[CHARACTERS[character_id]["location"]]["name"]
+    return f"{name} isn't here. {name} is at {place}."
+
+
+def _character_location_answer(character_id: str, state: GameState) -> str:
+    character = CHARACTERS[character_id]
+    if character["location"] == state.player_location:
+        return f"{character['name']} is here at {LOCATIONS[character['location']]['name']}."
+    return f"{character['name']} is at {LOCATIONS[character['location']]['name']}."
+
+
+MISSING_PERSON_ANSWER = (
+    f"Nobody knows where {MISSING_PERSON['short_name']} is — "
+    "that's what you're here to find out."
+)
+_WHERE_QUESTION = re.compile(
+    r"\bwhere(?:\s+(?:is|s|are|was|did|has|have)|"
+    r"\s+(?:can|could|do|would|might|should)\s+(?:i|we)\s+find)\b"
+)
+_PRONOUN = re.compile(r"\b(?:he|she|they|him|her|them)\b")
+
+
+def _mentions_missing_person(raw_text: str) -> bool:
+    return bool(_mentioned_ids(raw_text, {"missing": MISSING_PERSON}))
+
+
+def is_character_location_question(raw_text: str) -> bool:
+    """A "where is X?" question about a known character, a pronoun, or the missing person."""
+    text = _normalize(raw_text)
+    if not _WHERE_QUESTION.search(text):
+        return False
+    return bool(
+        _mentioned_ids(raw_text, CHARACTERS)
+        or _mentions_missing_person(raw_text)
+        or _PRONOUN.search(text)
+    )
+
+
+def is_standalone_question(raw_text: str) -> bool:
+    """Questions answered deterministically; they never continue a clarification."""
+    return is_route_question(raw_text) or is_character_location_question(raw_text)
+
+
+def _last_talk_target(state: GameState) -> str | None:
+    for record in reversed(state.action_history):
+        if record.kind == "talk" and record.target in CHARACTERS:
+            return record.target
+    return None
+
+
+def _character_location_reply(raw_text: str, state: GameState) -> tuple[str | None, str]:
+    """Return (character_id, answer) for a "where is X?" question, read-only."""
+    if _mentions_missing_person(raw_text):
+        # Checked first: the missing person's whereabouts are never revealed.
+        return None, MISSING_PERSON_ANSWER
+    mentioned = _mentioned_ids(raw_text, CHARACTERS)
+    if len(mentioned) > 1:
+        return None, f"Ask about one person at a time, for example 'where is {_example_name(0)}?'"
+    if mentioned:
+        character_id = next(iter(mentioned))
+    else:
+        character_id = _last_talk_target(state)
+        if character_id is None:
+            return None, f"I'm not sure who you mean. Name them, for example 'where is {_example_name(0)}?'"
+    return character_id, _character_location_answer(character_id, state)
+
+
+_STOPWORDS = frozenset({
+    "about", "that", "this", "these", "those", "what", "with", "from", "found", "there",
+    "their", "they", "them", "have", "know", "thing", "things", "something", "anything",
+    "the", "and", "for", "saw", "you", "his", "her", "its", "our", "one", "all", "any",
+    "did", "has", "was", "are", "but", "not", "out", "off", "new", "old",
+})
+
+
+def _significant_words(text: str) -> set[str]:
+    return {
+        word for word in _normalize(text.replace("_", " ")).split()
+        if len(word) >= 3 and word not in _STOPWORDS
+    }
+
+
+def _known_shareable_items(state: GameState) -> list:
+    return [
+        item for item in state.knowledge_items
+        if state.player_knows(item.knowledge_id) and item.permitted_to_share
+    ]
+
+
+def _best_matching_items(phrase: str, items: list) -> list:
+    """Items whose label shares the most words with the phrase ("notice" -> square notice).
+
+    Labels name an item; a clue's full text mentions other places, so it is not used.
+    """
+    words = _significant_words(phrase)
+    scored = [(len(words & _significant_words(item.label)), item) for item in items]
+    best = max((score for score, _ in scored), default=0)
+    return [item for score, item in scored if best and score == best]
+
+
+def _item_name(item) -> str:
+    return item.label.replace("_", " ")
+
+
+def _share_item_phrase(raw_text: str) -> str | None:
+    """The thing the player wants to share, as typed: "about the notice", "show X the log"."""
+    text = raw_text.strip().rstrip("?.! ")
+    about = re.search(r"\babout\s+(.+)$", text, re.IGNORECASE)
+    if about:
+        return about.group(1).strip() or None
+    show = re.search(r"\bshow\s+(.+)$", text, re.IGNORECASE)
+    if show:
+        rest = show.group(1)
+        for character in CHARACTERS.values():
+            for alias in sorted((character["name"], *character["aliases"]), key=len, reverse=True):
+                match = re.match(rf"{re.escape(alias)}\b\s*(.+)$", rest, re.IGNORECASE)
+                if match:
+                    return match.group(1).strip() or None
+    return None
+
+
+def _unknown_share_item(raw_text: str, state: GameState) -> str | None:
+    """Return the typed item when the player mentions sharing something they don't know."""
+    if not re.search(_SHARE_PATTERN, _normalize(raw_text)):
+        return None
+    phrase = _share_item_phrase(raw_text)
+    if phrase is None:
+        return None
+    known = _known_shareable_items(state)
+    if not _significant_words(phrase):
+        return phrase if not known else None
+    return None if _best_matching_items(phrase, known) else phrase
+
+
+def _echo_key(text: str) -> str:
+    """Normalize text so a question that only restates the player's words compares equal."""
+    swaps = {"you": "i", "your": "my", "yours": "mine", "inform": "tell", "share": "tell"}
+    return " ".join(swaps.get(word, word) for word in _normalize(text).split())
+
+
+def _is_echo(question: str, *player_texts: str | None) -> bool:
+    """True when a model question just repeats (or nearly repeats) what the player typed."""
+    asked = _echo_key(question)
+    if not asked:
+        return True
+    for text in player_texts:
+        typed = _echo_key(text or "")
+        if not typed:
+            continue
+        if asked == typed or difflib.SequenceMatcher(None, asked, typed).ratio() >= 0.8:
+            return True
+    return False
+
+
+def _example_name(index: int) -> str:
+    names = [character["name"].split()[0] for character in CHARACTERS.values()]
+    return names[index % len(names)]
+
+
+def _example_place() -> str:
+    place = next(location for location_id, location in LOCATIONS.items() if location_id != START_LOCATION)
+    return place["aliases"][0]
+
+
+GENERAL_FALLBACK = (
+    f"I couldn't work out what you want to do. Try 'look around', 'talk to {_example_name(0)}', "
+    f"'where is {_example_name(1)}?', or 'how do I get to the {_example_place()}?'."
+)
+
+
 _CANCEL_WORDS = ("cancel", "stop", "never mind", "nevermind", "back")
 _QUIT_WORDS = ("q", "quit", "exit")
 _TYPO_MIN_LENGTH = 5
@@ -245,7 +418,7 @@ def validate_action(action: Action, state: GameState) -> Validation:
         if action.target not in CHARACTERS:
             return Validation(False, "I couldn't identify whom you want to speak with.")
         if CHARACTERS[action.target]["location"] != state.player_location:
-            return Validation(False, "That person is not at your current location.")
+            return Validation(False, _elsewhere_reason(action.target))
         return Validation(True, "The person is here.")
 
     if action.kind == "look":
@@ -619,12 +792,64 @@ _SHARE_PATTERN = (
     r"|\blet\s+[a-z0-9]+(?:\s+[a-z0-9]+)?\s+know\b"
 )
 _QUESTION_START = re.compile(
-    r"^(?:what|whats|does|do|did|is|are|was|were|should|could|would|can|will|may|"
-    r"might|shall|if|whether|how|why|when|who|where|which|suppose|supposing|maybe|perhaps)\b"
+    r"^(?:what|whats|how|why|when|who|whom|whose|where|which|whether|if|suppose|supposing|"
+    r"maybe|perhaps)\b"
 )
 _HYPOTHETICAL = re.compile(
     r"\b(?:what\s+if|if\s+(?:i|we)|(?:should|could|would|might|can|shall)\s+(?:i|we)|"
+    r"(?:i|we)\s+(?:might|may|could|would(?!\s+like))|"
     r"suppose|supposing|imagine|wonder|whether|maybe|perhaps|in\s+case)\b"
+)
+
+
+_PERSONAL_SUBJECTS = sorted(
+    {"i", "we", "you", "he", "she", "they", "anyone", "someone", "somebody", "anybody"}
+    | {_normalize(alias) for character in CHARACTERS.values()
+       for alias in (character["name"], *character["aliases"])},
+    key=len,
+    reverse=True,
+)
+
+
+def _word_choice(words) -> str:
+    return "|".join(re.escape(word) for word in words)
+
+
+# "should I ...", "does Mara ...", "is there ...": an auxiliary verb then its subject.
+# "do it" and "do the search" are instructions, so do-type verbs need a personal subject.
+_AUXILIARY_QUESTION = re.compile(
+    r"^(?:(?:should|could|would|can|may|might|shall|will|do|does|did|have|has)\s+"
+    rf"(?:{_word_choice(_PERSONAL_SUBJECTS)})"
+    r"|(?:is|are|am|was|were)\s+"
+    rf"(?:{_word_choice([*_PERSONAL_SUBJECTS, 'it', 'there', 'the', 'my', 'this', 'that'])}))\b"
+)
+
+
+def is_question_or_hypothetical(raw_text: str) -> bool:
+    """Questions and hypotheticals never execute any action.
+
+    Anything containing "?", starting with a question word or "should I / does Mara",
+    or speculating ("what if", "could I", "I might", "maybe") counts.
+    """
+    if "?" in raw_text:
+        return True
+    text = _normalize(raw_text)
+    return bool(
+        _QUESTION_START.search(text) or _AUXILIARY_QUESTION.search(text) or _HYPOTHETICAL.search(text)
+    )
+
+
+def _mentions_sharing(raw_text: str) -> bool:
+    return bool(re.search(_SHARE_PATTERN, _normalize(raw_text)))
+
+
+NOTHING_SHARED = (
+    "Nothing was shared. Information is shared only on a clear request, such as "
+    f"'tell {_example_name(0)} about the {LOCATIONS[START_LOCATION]['clue_id'].split('_')[-1]}'."
+)
+QUESTION_REPLY = (
+    "That sounds like a question, so nothing was done. To act, say it directly, "
+    f"for example 'investigate' or 'go to the {_example_place()}'."
 )
 
 
@@ -633,12 +858,9 @@ def _is_affirmative_share(raw_text: str) -> bool:
 
     Questions, hypotheticals and negations never share information.
     """
-    if "?" in raw_text or _has_negated_action_intent(raw_text):
+    if is_question_or_hypothetical(raw_text) or _has_negated_action_intent(raw_text):
         return False
-    text = _normalize(raw_text)
-    if _QUESTION_START.search(text) or _HYPOTHETICAL.search(text):
-        return False
-    return bool(re.search(_SHARE_PATTERN, text))
+    return _mentions_sharing(raw_text)
 
 
 # Broad verb lists that say whether the player's text asked for a kind of action
@@ -663,10 +885,8 @@ def _requested_kinds(raw_text: str) -> set[str]:
 def _unrequested_proposal_reason(raw_text: str, proposals: tuple[ActionProposal, ...]) -> str | None:
     """Explain why AI proposals go beyond what the player asked for, if they do."""
     if any(proposal.kind == "inform" for proposal in proposals) and not _is_affirmative_share(raw_text):
-        return (
-            "Nothing was shared. Information is shared only on a clear request, "
-            "such as 'tell Mara about the notice'."
-        )
+        # A real share phrasing is told why; anything else gets the general fallback.
+        return NOTHING_SHARED if _mentions_sharing(raw_text) else GENERAL_FALLBACK
     requested = _requested_kinds(raw_text)
     if requested and any(proposal.kind not in requested for proposal in proposals):
         return (
@@ -806,8 +1026,15 @@ def _natural_language_fallback(raw_text: str) -> tuple[ActionProposal, ...]:
     return _action_sequence_from_fallback(raw_text)
 
 
-def _information_fallback(raw_text: str, state: GameState) -> tuple[ActionProposal, ...]:
-    """Resolve an explicit tell/share request only when recipient and item are unique."""
+def _information_fallback(
+    raw_text: str, state: GameState, clarification: str | None = None
+) -> tuple[ActionProposal, ...] | str:
+    """Resolve an explicit tell/share request when recipient and item are unique.
+
+    A partial item name ("the notice") matches when it fits exactly one known item.
+    Returns a "which one?" question when it fits several; a follow-up answer in
+    ``clarification`` can then pick among those.
+    """
     normalized = _normalize(raw_text)
     if not _is_affirmative_share(raw_text):
         return ()
@@ -816,10 +1043,10 @@ def _information_fallback(raw_text: str, state: GameState) -> tuple[ActionPropos
     characters = _mentioned_ids(raw_text, CHARACTERS)
     if len(characters) != 1:
         return ()
+    recipient = next(iter(characters))
+    known = _known_shareable_items(state)
     matching_items = []
-    for item in state.knowledge_items:
-        if not state.player_knows(item.knowledge_id) or not item.permitted_to_share:
-            continue
+    for item in known:
         names = {item.knowledge_id.replace("_", " ").replace(":", " ")}
         if item.label:
             names.add(item.label.replace("_", " ").replace(":", " "))
@@ -828,9 +1055,39 @@ def _information_fallback(raw_text: str, state: GameState) -> tuple[ActionPropos
             for name in names if name
         ):
             matching_items.append(item)
-    if len(matching_items) != 1:
-        return ()
-    return (ActionProposal("inform", next(iter(characters)), matching_items[0].knowledge_id),)
+    if not matching_items:
+        phrase = _share_item_phrase(raw_text)
+        matching_items = _best_matching_items(phrase, known) if phrase else []
+    if len(matching_items) > 1 and clarification:
+        matching_items = _best_matching_items(clarification, matching_items) or matching_items
+    if len(matching_items) == 1:
+        return (ActionProposal("inform", recipient, matching_items[0].knowledge_id),)
+    if len(matching_items) > 1:
+        names = [
+            _item_name(item) if "'" in item.label else f"the {_item_name(item)}"
+            for item in matching_items
+        ]
+        return f"Which do you mean: {', '.join(names[:-1])} or {names[-1]}?"
+    return ()
+
+
+def _model_question_record(
+    raw_text: str, state: GameState, question: str, clarification: str | None = None
+) -> ActionRecord:
+    """Show a model-written question only if it asks something the player didn't just say.
+
+    An echoed question is replaced by a deterministic message and recorded as a
+    plain rejection, not a clarification, so it cannot hold a follow-up.
+    """
+    if _is_echo(question, raw_text, clarification):
+        return _record_interpretation(
+            raw_text,
+            Action(raw_text, "unknown"),
+            Validation(False, "The interpretation only repeated the request."),
+            GENERAL_FALLBACK,
+            state,
+        )
+    return _clarification_record(raw_text, state, question)
 
 
 def _clarification_record(raw_text: str, state: GameState, question: str) -> ActionRecord:
@@ -948,10 +1205,41 @@ def process_action(
             state,
         )
 
+    if is_character_location_question(raw_text):
+        character_id, answer = _character_location_reply(raw_text, state)
+        return _record_interpretation(
+            raw_text,
+            Action(raw_text, "where", character_id),
+            Validation(True, "Location information only; no world state was changed."),
+            answer,
+            state,
+        )
+
     if _has_negated_action_intent(raw_text):
         return _clarification_record(raw_text, state, NEGATION_QUESTION)
 
-    information_fallback = _information_fallback(raw_text, state)
+    unknown_item = _unknown_share_item(raw_text, state)
+    if unknown_item is not None:
+        # Deterministic, whether the request was affirmative or a "what if".
+        answer = f"You don't know anything about {unknown_item} yet."
+        return _record_interpretation(
+            raw_text, Action(raw_text, "inform"), Validation(False, answer), answer, state
+        )
+
+    if is_question_or_hypothetical(raw_text) or (
+        clarification is not None and is_question_or_hypothetical(clarification)
+    ):
+        # Questions and hypotheticals never execute an action of any kind, on any
+        # path. Looking around changes nothing, so "where am I" still answers.
+        if clarification is not None or interpret_action(raw_text).kind != "look":
+            reply = NOTHING_SHARED if _mentions_sharing(raw_text) else QUESTION_REPLY
+            return _record_interpretation(
+                raw_text, Action(raw_text, "unknown"), Validation(False, reply), reply, state
+            )
+
+    information_fallback = _information_fallback(raw_text, state, clarification)
+    if isinstance(information_fallback, str):
+        return _clarification_record(raw_text, state, information_fallback)
     if information_fallback:
         return _apply_proposals(raw_text, information_fallback, state)
 
@@ -974,11 +1262,12 @@ def process_action(
 
     fallback = _natural_language_fallback(raw_text)
     if result is not None and any(p.kind == "inform" for p in result.actions) and not _is_affirmative_share(raw_text):
-        # Whatever status the model reports, a share it read into a question,
-        # hypothetical or negation is refused plainly rather than echoed back.
+        # Whatever status the model reports, a share the player did not clearly
+        # request is refused plainly rather than echoed back.
         reason = _unrequested_proposal_reason(raw_text, result.actions)
+        kind = "inform" if _mentions_sharing(raw_text) else "unknown"
         return _record_interpretation(
-            raw_text, Action(raw_text, "inform"), Validation(False, reason), reason, state
+            raw_text, Action(raw_text, kind), Validation(False, reason), reason, state
         )
     if result is None:
         if fallback:
@@ -992,7 +1281,7 @@ def process_action(
             return _apply_proposals(raw_text, fallback, state)
         if result.question.strip() or result.actions:
             question = result.question.strip() or "I could identify only part of that request. What would you like me to do?"
-            return _clarification_record(raw_text, state, question)
+            return _model_question_record(raw_text, state, question, clarification)
         if fallback:
             return _apply_proposals(raw_text, fallback, state)
         return _apply_interpretation(raw_text, action, state)
@@ -1001,7 +1290,7 @@ def process_action(
         if result.actions and fallback and result.actions == fallback:
             return _apply_proposals(raw_text, fallback, state)
         if result.question.strip():
-            return _clarification_record(raw_text, state, result.question)
+            return _model_question_record(raw_text, state, result.question, clarification)
         if fallback and not result.actions:
             return _apply_proposals(raw_text, fallback, state)
         return _clarification_record(
@@ -1021,7 +1310,7 @@ def process_action(
         if result.question.strip():
             if fallback and proposals == fallback:
                 return _apply_proposals(raw_text, fallback, state)
-            return _clarification_record(raw_text, state, result.question)
+            return _model_question_record(raw_text, state, result.question, clarification)
 
         has_compound_connector = bool(
             re.search(r"\b(?:and|or|then|before|after|but|while)\b", _normalize(raw_text))

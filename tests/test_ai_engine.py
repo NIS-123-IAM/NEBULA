@@ -291,7 +291,8 @@ class AIEngineTests(unittest.TestCase):
         manager = FakeManager(Interpretation(
             "unknown", "move", "clinic", "Can you enter secretly?"
         ))
-        record = process_action("Do it?", state, manager)
+        # Part H3: input ending in "?" never acts, so the request is phrased as an instruction.
+        record = process_action("Do it", state, manager)
         self.assertEqual(record.kind, "clarification")
         self.assertEqual(record.response, "Can you enter secretly?")
         self.assertEqual(state.player_location, "town_square")
@@ -350,7 +351,8 @@ class AIEngineTests(unittest.TestCase):
         state = new_game_state()
         process_action("go to the clinic", state)
         manager = FakeManager(Interpretation("action", "move", "Town Square"))
-        record = process_action("Could you take me back to Town Square?", state, manager)
+        # Part H3: "Could you ...?" is a question and never acts; ask as an instruction.
+        record = process_action("Take me back to Town Square, please", state, manager)
         self.assertTrue(record.accepted, record.reason)
         self.assertEqual(state.player_location, "town_square")
 

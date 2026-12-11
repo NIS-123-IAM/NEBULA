@@ -4,7 +4,7 @@ import unittest
 
 from game.ai.contracts import ActionProposal, Interpretation
 from game.content import CHARACTERS, LOCATIONS
-from game.engine import process_action
+from game.engine import GENERAL_FALLBACK, NOTHING_SHARED, QUESTION_REPLY, process_action
 from game.state import new_game_state
 
 REJECTED_PHRASINGS = (
@@ -104,43 +104,50 @@ class ShareRequestTests(unittest.TestCase):
                         if other != character_id:
                             self.assertEqual(state.character_memories.for_character(other), ())
 
-    def test_ai_share_proposal_for_a_question_is_rejected_without_a_clarification(self) -> None:
-        state = state_knowing_every_clue()
-        state.player_location = "town_square"
-        knowledge_id = state.knowledge_items[0].knowledge_id
-        manager = ShareProposalManager("mara_vale", knowledge_id)
-        before = world_snapshot(state)
-        record = process_action("Does Mara know about the notice?", state, manager)
-        self.assertEqual(len(manager.requests), 1)
-        self.assertFalse(record.accepted)
-        self.assertEqual(record.kind, "inform")
-        self.assertIn("Nothing was shared", record.response)
-        self.assertEqual(world_snapshot(state), before)
-
-    def test_share_read_into_a_question_is_refused_for_every_ai_status(self) -> None:
-        # Live llama3.2:3b runs answered questions with status "clarification"
-        # plus an inform proposal; that must not echo the question back.
-        for status in ("action", "clarification", "unknown"):
-            with self.subTest(status=status):
+    def test_questions_never_reach_the_ai_and_explain_themselves(self) -> None:
+        # Part H3: questions are refused before the AI. Part H4: share phrasings are
+        # told "Nothing was shared"; other questions get the question reply.
+        cases = (
+            ("Does Mara know about the notice?", QUESTION_REPLY),
+            ("Should I tell Mara about the square notice?", NOTHING_SHARED),
+            ("What if I let Mara know about the notice", NOTHING_SHARED),
+        )
+        for text, expected in cases:
+            with self.subTest(text=text):
                 state = state_knowing_every_clue()
                 state.player_location = "town_square"
-                knowledge_id = knowledge_id_for(state, "square_notice")
-                result = Interpretation(
-                    status, "inform", "mara_vale",
-                    question="Does Mara know about the notice?",
-                    actions=(ActionProposal("inform", "mara_vale", knowledge_id),),
-                )
-
-                class Manager:
-                    def interpret(self, request):
-                        return result
-
+                manager = ShareProposalManager("mara_vale", knowledge_id_for(state, "square_notice"))
                 before = world_snapshot(state)
-                record = process_action("Does Mara know about the notice?", state, Manager())
-                self.assertEqual(record.kind, "inform")
+                record = process_action(text, state, manager)
+                self.assertEqual(manager.requests, [])
                 self.assertFalse(record.accepted)
-                self.assertIn("Nothing was shared", record.response)
+                self.assertNotEqual(record.kind, "clarification")
+                self.assertEqual(record.response, expected)
                 self.assertEqual(world_snapshot(state), before)
+
+    def test_ai_share_proposal_without_a_share_verb_gets_the_general_fallback(self) -> None:
+        # Live llama3.2:3b runs proposed inform for text that never asked to share,
+        # with any status. Part H4: show the general fallback, not "Nothing was shared".
+        for text in ("Mara, about that damp notice", "the square notice for Mara"):
+            for status in ("action", "clarification", "unknown"):
+                with self.subTest(text=text, status=status):
+                    state = state_knowing_every_clue()
+                    state.player_location = "town_square"
+                    knowledge_id = knowledge_id_for(state, "square_notice")
+                    result = Interpretation(
+                        status, "inform", "mara_vale", question=text,
+                        actions=(ActionProposal("inform", "mara_vale", knowledge_id),),
+                    )
+
+                    class Manager:
+                        def interpret(self, request):
+                            return result
+
+                    before = world_snapshot(state)
+                    record = process_action(text, state, Manager())
+                    self.assertFalse(record.accepted)
+                    self.assertEqual(record.response, GENERAL_FALLBACK)
+                    self.assertEqual(world_snapshot(state), before)
 
     def test_ai_share_proposal_for_an_affirmative_request_is_validated_and_applied(self) -> None:
         state = state_knowing_every_clue()
