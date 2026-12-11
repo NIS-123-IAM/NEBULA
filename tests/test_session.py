@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.content_sets import OPEN_AT_START
 from game.ai.contracts import AIRequest, Interpretation
 from game.content import LOCATIONS
 from game.engine import (
@@ -69,8 +70,9 @@ class TranscriptTests(unittest.TestCase):
         output = session.handle("go to Town Square")
         self.assertEqual(
             output.text,
+            # Part H1: the shortest route is added.
             "There is no direct route to Town Square from Hilltop Observatory. "
-            "From here you can go to: North Clinic.",
+            "To reach the Town Square, go to North Clinic.",
         )
         self.assertIsNone(session.pending)
 
@@ -233,8 +235,8 @@ class ClarificationLimitTests(unittest.TestCase):
 
 class RouteQuestionTests(unittest.TestCase):
     def test_route_answers_from_every_location_to_every_other_location(self) -> None:
-        for origin in LOCATIONS:
-            for target, location in LOCATIONS.items():
+        for origin in OPEN_AT_START:
+            for target, location in OPEN_AT_START.items():
                 if target == origin:
                     continue
                 for template in ("how do I get to {}", "how should I go to {}?", "which way to {}"):
@@ -251,8 +253,8 @@ class RouteQuestionTests(unittest.TestCase):
                         self.assertEqual(manager.requests, [])
 
     def test_there_means_last_attempted_destination(self) -> None:
-        for origin in LOCATIONS:
-            for target, location in LOCATIONS.items():
+        for origin in OPEN_AT_START:
+            for target, location in OPEN_AT_START.items():
                 if target == origin:
                     continue
                 with self.subTest(origin=origin, target=target):
@@ -267,7 +269,7 @@ class RouteQuestionTests(unittest.TestCase):
                         self.assertEqual(record.response, expected_route(origin, target))
 
     def test_already_there_and_unknown_destination(self) -> None:
-        for location_id, location in LOCATIONS.items():
+        for location_id, location in OPEN_AT_START.items():
             with self.subTest(location=location_id):
                 state = state_at(location_id)
                 record = process_action(f"how do I get to {location['name']}", state)

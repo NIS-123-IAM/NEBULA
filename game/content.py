@@ -1,4 +1,8 @@
-"""Fixed, fictional story data for the first NEBULA prototype."""
+"""Fixed, fictional story data for NEBULA: Lumen.
+
+NEBULA-story.md is the source of truth. Every story line, trigger and location
+here is data taken from it; game code reads this module and never hardcodes story.
+"""
 
 OBJECTIVE = "Find Dr. Elian Voss, the scientist who vanished from the town."
 
@@ -11,10 +15,12 @@ OPENING = (
 START_LOCATION = "town_square"
 
 # The person the player is looking for. Not a character the player can meet:
-# his whereabouts are the mystery, so the game never reveals a location for him.
+# his whereabouts are the mystery, so the game never reveals them before a path
+# unlocks his location.
 MISSING_PERSON = {
     "name": "Dr. Elian Voss",
     "short_name": "Dr. Voss",
+    "location": "relay_station",
     "aliases": (
         "voss", "elian", "elian voss", "dr voss", "doctor voss", "dr elian voss",
         "doctor", "the doctor", "scientist", "the scientist",
@@ -25,10 +31,11 @@ LOCATIONS = {
     "town_square": {
         "name": "Town Square",
         "description": "A rain-darkened square surrounded by shuttered shops.",
-        "aliases": ("square", "town square", "plaza"),
+        "aliases": ("square", "town square", "plaza", "town"),
         "connections": ("clinic",),
         "clue_id": "square_notice",
         "clue_text": "A damp notice says Dr. Voss was expected at the clinic after dusk.",
+        "details": (),
     },
     "clinic": {
         "name": "North Clinic",
@@ -37,14 +44,34 @@ LOCATIONS = {
         "connections": ("town_square", "observatory"),
         "clue_id": "clinic_log",
         "clue_text": "The visitor log has a torn page covering the hour Dr. Voss arrived.",
+        "details": (),
     },
     "observatory": {
         "name": "Hilltop Observatory",
         "description": "A small observatory overlooking the roofs of Lumen.",
         "aliases": ("observatory", "hilltop observatory", "the hill"),
-        "connections": ("clinic",),
+        "connections": ("clinic", "relay_station"),
         "clue_id": "observatory_signal",
         "clue_text": "A receiver has recorded a brief signal from beyond the town limits.",
+        # Found by looking around, not by investigating.
+        "details": (
+            {
+                "id": "belled_key_ring",
+                "text": "A key ring with a small brass bell hangs by the door.",
+            },
+        ),
+    },
+    "relay_station": {
+        "name": "Old Relay Station",
+        "description": "An abandoned relay station on the ridge north of town, half-buried in storm debris.",
+        "aliases": ("relay station", "old relay station", "relay", "station", "ridge"),
+        "connections": ("observatory",),
+        "clue_id": None,
+        "clue_text": None,
+        "details": (),
+        # Closed until a story path unlocks it; until then it is never listed.
+        "locked": True,
+        "locked_message": "You don't know of any way out of town in that direction.",
     },
 }
 
@@ -54,23 +81,307 @@ CHARACTERS = {
         "role": "Town coordinator",
         "location": "town_square",
         "profile": "Practical and watchful; she organizes the town during emergencies.",
+        "personality": "Calm, direct and practical; wants facts and never guesses about people.",
+        "speaking_style": "Short, matter-of-fact sentences. Sticks to what she has seen.",
         "aliases": ("mara", "mara vale", "coordinator"),
-        "dialogue": "Mara says Dr. Voss had been asking about unusual readings outside Lumen.",
+        # Her opening line; talking to her records it as her statement.
+        "dialogue": "Dr. Voss kept asking me about strange readings outside Lumen. I thought it was just his work.",
+        "lines": (
+            "Half the town lost power in that storm. I've been checking on people since dawn.",
+            "If you find something, tell me. I can't organize a search on rumours.",
+            "Sami's been on edge, but he's been on shift for two days straight.",
+            "Dr. Voss wasn't one for small talk. Always had his head in his readings.",
+        ),
+        # Said when confronted with nothing that moves the story.
+        "pressed_line": "If you find something, tell me. I can't organize a search on rumours.",
+        # Shown when her AI-written line is blocked (story: unsure lines).
+        "unsure_line": "I only deal in what I've seen.",
+        # What her AI lines must stay consistent with (from NEBULA-story.md).
+        "facts": (
+            "You are Lumen's town coordinator and have been checking on people since the storm.",
+            "You know Lumen well, including the town's old maps, but you never name places "
+            "you haven't been asked about.",
+            "Dr. Voss kept asking you about strange readings outside Lumen.",
+            "You stick to what you have seen. You never guess about people or accuse anyone.",
+        ),
+        # She never guesses about people (story: Mara Vale), and she knows the old maps.
+        "never_says": (
+            "guilty", "culprit", "is lying", "is hiding", "did it",
+            # Found in live probing: she denied knowing the old maps, or Lumen itself.
+            "no old maps", "dont have any old maps", "dont know anything about old maps",
+            "never been one for old maps", "never seen the old maps", "digital maps",
+            "never been to lumen",
+        ),
+        # Things she knows: a line naming one while denying knowledge is blocked.
+        "known_topics": ("map", "maps"),
     },
     "sami_reed": {
         "name": "Sami Reed",
         "role": "Clinic technician",
         "location": "clinic",
         "profile": "Patient and precise; Sami maintains the clinic's equipment.",
+        "personality": "Patient and precise, but nervous and defensive right now. Never lies about Voss.",
+        "speaking_style": (
+            "Defensive and a little rehearsed; avoids eye contact, fidgets with a wrench, "
+            "glances at the back room."
+        ),
         "aliases": ("sami", "sami reed", "technician"),
-        "dialogue": "Sami remembers the storm disrupting the clinic's power, but not Dr. Voss leaving.",
+        "dialogue": "I already told everyone. I don't remember him leaving.",
+        "lines": (
+            "Why does everyone keep asking me?",
+            "Sorry, I... the equipment's been acting up since the storm.",
+            "He came in at dusk. I remember that much. After that, the lights went.",
+            "I didn't do anything to him. I just didn't see.",
+            "Can we talk later? I need to check the back room.",
+        ),
+        # Said when the player shows him an item, by knowledge label.
+        "reactions": {"clinic_log": "I didn't tear anything. I swear."},
+        # Said when confronted with nothing that moves the story.
+        "pressed_line": "Why does everyone keep asking me?",
+        "unsure_line": "I... I don't know. I was in the back room.",
+        "facts": (
+            "Dr. Voss arrived at the clinic at dusk and signed the visitor log.",
+            "When the storm cut the power, you spent the blackout in the back room with the generator.",
+            "You never saw Dr. Voss leave.",
+            "You never lie about Dr. Voss. If you don't know something, you say you don't know.",
+            "You are nervous and defensive, but everything you say is true.",
+        ),
+        # Sami never lies about Voss: he didn't see him leave, and tore nothing.
+        "never_says": (
+            "saw him leave", "saw him go", "saw him walk", "saw where", "i saw him",
+            "he left alone", "i tore", "heard nothing", "didn't hear anything",
+            # Found in live probing: he heard the door and a bell, so these are lies.
+            "nothing unusual", "didn't hear", "did not hear", "no one came", "nobody came",
+            # Found in live probing: he doesn't know Voss stayed, so these are lies too.
+            "he didn't leave", "he never left", "he was still here", "he stayed",
+            # He was alone in the back room.
+            "back room together", "he was with me", "with me in the back room",
+        ),
     },
     "orin_bell": {
         "name": "Orin Bell",
         "role": "Observatory keeper",
         "location": "observatory",
         "profile": "Curious and reserved; Orin catalogs every signal the observatory receives.",
+        "personality": (
+            "Calm, friendly and helpful on the surface; steers suspicion away from himself. "
+            "Under pressure he gets quieter, not angrier."
+        ),
+        "speaking_style": "Relaxed and polite, a little too quick to change the subject.",
         "aliases": ("orin", "orin bell", "observatory keeper"),
-        "dialogue": "Orin says a signal appeared around the time Dr. Voss disappeared, though its source is unclear.",
+        "dialogue": "A signal came in around the time he vanished. The source is unclear, I'm afraid.",
+        "lines": (
+            "Poor Sami. He's been so shaken since the storm.",
+            "Storms do strange things to the receiver. Most of what it hears is noise.",
+            "Elian loved a mystery. I hope he's just sheltering somewhere.",
+            "Have you spoken to Sami? He was at the clinic all night.",
+            "I'd help more if I could. The data simply isn't clear.",
+        ),
+        # His lines and cover facts are his cover story, so they stop once he has confessed.
+        "lines_until": "orin_confession",
+        "unsure_line": "I'm afraid I can't help with that.",
+        "facts": (
+            "You keep the Hilltop Observatory and catalog every signal it receives.",
+            "You stay calm and polite and steer the talk toward Sami or the storm.",
+            "You never say where Dr. Voss is or what you did on the night of the storm.",
+        ),
+        "cover_facts": (
+            "Your cover story: a signal came in around the time Dr. Voss vanished, and its "
+            "source is unclear.",
+        ),
+        # Confronted with too little evidence to confess, by how much he faces.
+        "deflections": (
+            (0, "I'm not sure what you're getting at. I've told you what I know."),
+            (2, "(quieter) That's... a coincidence. A lot of things happened that night."),
+        ),
     },
+}
+
+# The evidence Orin's confession counts, by knowledge label (story: clues 2, 3, 6, 7).
+ORIN_EVIDENCE = ("clinic_log", "observatory_signal", "Sami Reed's confession", "belled_key_ring")
+
+# Words that make a conversation confrontational rather than calm. Only calm
+# conversations earn a character's trust (story: Sami opens up when treated calmly).
+CONFRONTATIONAL_WORDS = (
+    "accuse", "accused", "accusing", "blame", "blamed", "lie", "lied", "lies", "lying",
+    "liar", "guilty", "confront", "threaten", "admit", "confess", "hiding", "culprit",
+    "your fault", "did it", "did something",
+)
+
+# Designer-written story beats. Python decides when each happens (game/story.py);
+# the AI never writes them. Each beat's text becomes a claim by its character.
+STORY_BEATS = {
+    "sami_confession": {
+        "character_id": "sami_reed",
+        "label": "Sami Reed's confession",
+        "text": (
+            "The generator. I forgot to fill it. If the lights had been on, maybe someone "
+            "would have seen what happened to him. I was in the back room the whole time. "
+            "But I heard the front door. And a little bell, like keys."
+        ),
+        # Either condition: earned trust, or confronted with the clinic log.
+        "trigger": {"calm_conversations": 3, "shown_any": ("clinic_log",)},
+    },
+    "orin_confession": {
+        "character_id": "orin_bell",
+        "label": "Orin Bell's confession",
+        "text": (
+            "I left him there. He made me promise. The path flooded, and I told myself "
+            "I'd go back in the morning. I never did."
+        ),
+        # Confronted (or shown evidence) while the player holds any 3 of the evidence.
+        "trigger": {"confronted_with_evidence": 3, "evidence": ORIN_EVIDENCE},
+        "unlocks": "relay_station",
+        "path": "A",
+    },
+    "mara_deduction": {
+        "character_id": "mara_vale",
+        "label": "Mara Vale's deduction",
+        "text": (
+            "Beyond the limits, to the north? There's only one thing out there. "
+            "The old relay station on the ridge."
+        ),
+        "trigger": {"shown_any": ("observatory_signal",)},
+        "unlocks": "relay_station",
+        "path": "B",
+    },
+}
+
+# Words that would give a secret away. A character's AI-written line may use a
+# secret's terms only once that character remembers knowledge with one of its
+# ``known_by`` labels, or, for ``until_open``, once a path has opened that place.
+# Names of open locations ("North Clinic", "Hilltop Observatory") are removed
+# before checking, so they never count as a term.
+SECRETS = (
+    {
+        "id": "voss_location",
+        "until_open": "relay_station",
+        "terms": (
+            "relay", "station", "ridge", "north", "northern", "northward", "hills", "hill",
+            "uphill", "bearing", "heading", "trapped", "ankle", "injured", "stranded",
+            "cabin", "tower", "mountain", "cliff", "path", "trail", "flooded", "stuck",
+            # Found in live probing: Orin hinted with directions and "high ground".
+            "east", "eastern", "west", "western", "south", "southern", "high ground",
+            "higher ground", "highlands", "upland", "past the observatory",
+            "beyond the observatory", "paths", "trails", "that way", "vantage", "up high",
+            "hilltop",
+            "higher up", "abandoned", "wilderness",
+        ),
+    },
+    {
+        "id": "orin_trip",
+        "known_by": ("Orin Bell's confession",),
+        "terms": ("promise", "promised", "left him", "went with", "took him", "walked him", "tore"),
+    },
+    {
+        "id": "generator",
+        "known_by": ("Sami Reed's confession",),
+        "terms": (
+            "forgot", "fuel", "refuel", "refuelled", "refueled", "fill", "filled", "my fault",
+            "didn't mean to", "it was me",
+        ),
+    },
+    {
+        "id": "bell",
+        "known_by": ("Sami Reed's confession", "belled_key_ring"),
+        "terms": ("bell", "bells", "jingle", "jingled", "jingling", "keys", "key ring", "keyring"),
+    },
+    {
+        "id": "torn_log",
+        "known_by": ("clinic_log",),
+        "terms": ("torn", "tore", "tear", "ripped", "page"),
+    },
+    {
+        "id": "signal",
+        "known_by": ("observatory_signal", "Orin Bell's statement"),
+        "terms": ("signal", "signals", "receiver", "transmission", "reading came"),
+    },
+    {
+        # Only Voss, at the very end, says where the signal is from.
+        "id": "signal_origin",
+        "known_by": (),
+        "terms": ("earth", "alien", "aliens", "extraterrestrial", "outer space"),
+    },
+)
+
+# Tiered hints from the story (vague, clearer, direct). The first main stage not yet
+# done is the player's current stage. A "fallback" stage (Path B, the safety net) is
+# offered once the current stage's hints have all been shown and the player knows
+# everything in its ``requires``. ``done_when`` lists
+# alternatives: knowing any of some labels, a beat having happened, or a place open.
+# Hints never say Orin is guilty and never say where Voss is.
+HINTS = (
+    {
+        "id": "start",
+        "done_when": ({"knows_any": ("square_notice", "clinic_log", "observatory_signal")},),
+        "levels": (
+            "Someone in the square might have seen a notice.",
+            "Try investigating where you stand.",
+            "Investigate the Town Square.",
+        ),
+    },
+    {
+        "id": "no_suspect",
+        "done_when": ({"beat": "sami_confession"}, {"open": "relay_station"}),
+        "levels": (
+            "Who was at the clinic when Voss arrived?",
+            "Sami seems nervous. Maybe give him a chance to talk.",
+            "Talk to Sami again, or show him the torn log.",
+        ),
+    },
+    {
+        "id": "sami_stuck",
+        "done_when": ({"knows_any": ("belled_key_ring",)}, {"open": "relay_station"}),
+        "levels": (
+            "Sami heard something that night.",
+            "A small bell. Where have you seen one?",
+            "Look around the Hilltop Observatory.",
+        ),
+    },
+    {
+        "id": "orin_slip",
+        "done_when": ({"beat": "orin_confession"}, {"open": "relay_station"}),
+        "levels": (
+            "Who in Lumen records every signal?",
+            "Orin catalogs every signal. Can the source really be unclear?",
+            "Confront Orin with the bell, the torn log and the signal.",
+        ),
+    },
+    {
+        "id": "find_location",
+        "fallback": True,
+        # Path B needs the signal, so its hints wait until the player has it.
+        "requires": ("observatory_signal",),
+        "done_when": ({"open": "relay_station"},),
+        "levels": (
+            "Mara knows Lumen better than anyone.",
+            "Tell Mara where the signal came from.",
+            "Tell Mara about the observatory signal.",
+        ),
+    },
+)
+
+# Inputs in a row without story progress before a hint is offered unasked.
+HINT_AFTER_INPUTS = 6
+
+# Beats are listed in path preference order: when several unlocking beats happened,
+# the ending uses the first one's path (story: Path A whenever Orin confessed).
+ENDING = {
+    "arrival": (
+        "You climb the ridge past fallen cables. Inside the relay station, Dr. Voss sits "
+        "against a rack of old equipment, his ankle wrapped in his scarf, a notebook full "
+        "of readings on his lap."
+    ),
+    "greeting": "Voss: \"You found me. I was starting to think no one would come.\"",
+    "path_a": "Orin: \"I'm sorry, Elian. I should have come back.\"",
+    "path_b": "Voss: \"Does Orin know you're here? He was only keeping his promise.\"",
+    "notebook": (
+        "Voss, looking at his notebook: \"The signal repeated twice more while I waited. "
+        "It isn't from anywhere on Earth.\""
+    ),
+    "closing": (
+        "The townspeople help Dr. Voss back to Lumen. At the observatory, the receiver "
+        "quietly picks up the signal again."
+    ),
+    "solved": "Case solved: Dr. Elian Voss is found alive.",
 }

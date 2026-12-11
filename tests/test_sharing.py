@@ -2,6 +2,7 @@
 
 import unittest
 
+from tests.content_sets import SEARCHABLE
 from game.ai.contracts import ActionProposal, Interpretation
 from game.content import CHARACTERS, LOCATIONS
 from game.engine import GENERAL_FALLBACK, NOTHING_SHARED, QUESTION_REPLY, process_action
@@ -46,7 +47,7 @@ class ShareProposalManager:
 
 def state_knowing_every_clue():
     state = new_game_state()
-    for location_id in LOCATIONS:
+    for location_id in SEARCHABLE:
         state.player_location = location_id
         record = process_action("investigate", state)
         assert record.accepted, record.reason
@@ -62,7 +63,7 @@ def world_snapshot(state) -> dict:
 def share_cases():
     """Every character paired with every clue the player can learn, by label."""
     for character_id, character in CHARACTERS.items():
-        for location in LOCATIONS.values():
+        for location in SEARCHABLE.values():
             yield character_id, character["name"], location["clue_id"]
 
 
@@ -97,9 +98,14 @@ class ShareRequestTests(unittest.TestCase):
                     knowledge_id = knowledge_id_for(state, label)
                     record = process_action(text, state)
                     self.assertTrue(record.accepted, record.reason)
-                    memories = state.character_memories.for_character(character_id)
+                    # Milestone 3.3: a share can set off a story beat (Sami's confession,
+                    # Mara's deduction), which adds the speaker's own claim; exactly one
+                    # item is still learned from the player.
+                    memories = [
+                        memory for memory in state.character_memories.for_character(character_id)
+                        if memory.learning_method == "informed"
+                    ]
                     self.assertEqual([memory.knowledge_id for memory in memories], [knowledge_id])
-                    self.assertEqual(memories[0].learning_method, "informed")
                     for other in CHARACTERS:
                         if other != character_id:
                             self.assertEqual(state.character_memories.for_character(other), ())
@@ -128,7 +134,9 @@ class ShareRequestTests(unittest.TestCase):
     def test_ai_share_proposal_without_a_share_verb_gets_the_general_fallback(self) -> None:
         # Live llama3.2:3b runs proposed inform for text that never asked to share,
         # with any status. Part H4: show the general fallback, not "Nothing was shared".
-        for text in ("Mara, about that damp notice", "the square notice for Mara"):
+        # Milestone 3.3: "Mara, about that damp notice" now speaks to Mara, so it is a
+        # conversation (see test_words_addressed_to_a_character_never_share).
+        for text in ("the square notice for Mara",):
             for status in ("action", "clarification", "unknown"):
                 with self.subTest(text=text, status=status):
                     state = state_knowing_every_clue()
@@ -193,9 +201,30 @@ class ShareRequestTests(unittest.TestCase):
         before = world_snapshot(state)
         knowledge_id = state.knowledge_items[0].knowledge_id
         manager = ShareProposalManager("mara_vale", knowledge_id)
-        record = process_action("Mara, about that damp notice", state, manager)
+        record = process_action("the damp notice for Mara", state, manager)
         self.assertFalse(record.accepted)
         self.assertEqual(world_snapshot(state), before)
+
+    def test_words_addressed_to_a_character_never_share(self) -> None:
+        # Milestone 3.3 Part C: speaking to Mara is a conversation with her. Even if
+        # the model would propose a share, nothing is shared and the AI never decides.
+        for text in ("Mara, about that damp notice", "Mara, about that damp notice?"):
+            with self.subTest(text=text):
+                state = state_knowing_every_clue()
+                state.player_location = "town_square"
+                knowledge_id = knowledge_id_for(state, "square_notice")
+                manager = ShareProposalManager("mara_vale", knowledge_id)
+                record = process_action(text, state, manager)
+                self.assertEqual(record.kind, "talk")
+                self.assertTrue(record.accepted, record.reason)
+                self.assertFalse(any(
+                    event.event_type == "information_shared"
+                    for event in state.event_history.snapshot()
+                ))
+                self.assertFalse(any(
+                    memory.learning_method == "informed"
+                    for memory in state.character_memories.for_character("mara_vale")
+                ))
 
 
 if __name__ == "__main__":

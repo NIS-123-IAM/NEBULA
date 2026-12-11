@@ -1,13 +1,40 @@
-"""Provider-independent facade for action interpretation."""
+"""Provider-independent facade for action interpretation and character dialogue."""
 
-from game.ai.contracts import AIProvider, AIRequest, AIUnavailableError, Interpretation
+from collections.abc import Callable
+
+from game.ai.contracts import (
+    AIProvider,
+    AIRequest,
+    AIUnavailableError,
+    DialogueReply,
+    DialogueRequest,
+    Interpretation,
+)
 
 
 class AIManager:
     """Routes interpretation requests to a provider without exposing game state."""
 
-    def __init__(self, provider: AIProvider) -> None:
+    def __init__(self, provider: AIProvider, on_reply_start: Callable[[], None] | None = None) -> None:
         self._provider = provider
+        # Called just before a dialogue line is generated, e.g. to show "…".
+        self._on_reply_start = on_reply_start
+
+    def reply(self, request: DialogueRequest) -> DialogueReply:
+        reply = getattr(self._provider, "reply", None)
+        if reply is None:
+            raise AIUnavailableError("The configured AI provider does not write dialogue.")
+        if self._on_reply_start is not None:
+            self._on_reply_start()
+        try:
+            result = reply(request)
+        except AIUnavailableError:
+            raise
+        except Exception as exc:
+            raise AIUnavailableError("The configured AI provider failed.") from exc
+        if not isinstance(result, DialogueReply):
+            raise AIUnavailableError("The configured AI provider returned an invalid reply.")
+        return result
 
     def interpret(self, request: AIRequest) -> Interpretation:
         try:

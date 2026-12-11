@@ -100,6 +100,7 @@ Stage 1 scope stays small: these three locations, three characters and one myste
 - **Phase 1 prototype:** terminal game, three locations, three characters, clues, versioned saves.
 - **Local AI integration:** Ollama interprets natural language into validated actions, including compound actions, negation handling and clarification questions.
 - **Milestone 3.2 (implemented, under verification):** character-specific knowledge and memory.
+- **Milestone 3.3 (done, 312 tests):** the Lumen story from NEBULA-story.md, playable to the end without the AI. The Old Relay Station opens by Path A (Orin confesses when confronted while the player holds 3 of 4 pieces of evidence) or Path B (Mara names it when told about the signal); finding Voss shows the ending for that path. NPCs answer in character with AI lines built from their own memories, which Python validates against secret term lists before they are shown, falling back to designer lines. Also: name and verb typo handling, "where is everyone", and tiered designer hints. Save schema v4.
 
 ### Fix first
 **Milestone 3.2 verification findings**
@@ -115,10 +116,9 @@ Stage 1 scope stays small: these three locations, three characters and one myste
 - Open (`fix/input-loop`): AI clarification questions chain into an endless loop. Control words and typos ("cancel", "cancle", "stop", "q") and empty input get sent to the AI. "No direct route" doesn't list reachable places. Route questions ("how do I get there?") get no useful answer.
 
 ### Next (core systems, still in Python)
-- **Milestone 3.3, dialogue:** NPCs reply using their own memories, personality, knowledge and relationship with the player. The engine validates any world changes that result.
 - **Milestone 3.4, relationships:** trust, suspicion, cooperation, fear and similar values.
 - **Milestone 3.5, AI story director:** the AI assembles new events and paths from designer-made building blocks; the engine validates them and guarantees the goal stays reachable.
-- **Hint system:** levels of hints, triggered when the player is stuck, with designer hints first and AI hints after.
+- **AI hints:** AI-written hints after the designer hints run out (designer hints are done in 3.3).
 - **Deferred on purpose:** semantic search, a vector database, more MCP integrations.
 
 ### Stage 1: 2D game in Godot

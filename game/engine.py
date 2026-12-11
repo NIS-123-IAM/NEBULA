@@ -3,12 +3,32 @@
 import difflib
 import json
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from game.ai.contracts import AIRequest, AIUnavailableError, ActionProposal, Interpretation
 from game.ai.manager import AIManager
-from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, OBJECTIVE, START_LOCATION
+from game.content import (
+    CHARACTERS,
+    CONFRONTATIONAL_WORDS,
+    ENDING,
+    LOCATIONS,
+    MISSING_PERSON,
+    OBJECTIVE,
+    START_LOCATION,
+    STORY_BEATS,
+)
+from game.dialogue import character_line
+from game.knowledge import CLUE_IDS
 from game.models import Action, ActionRecord, GameState
+from game.story import (
+    beat_happened,
+    case_solved,
+    is_location_open,
+    open_connections,
+    open_locations,
+    unlock_path,
+)
 from game.state import (
     character_memory_context,
     create_event,
@@ -83,23 +103,29 @@ def _canonicalize_interpretation(result: Interpretation) -> Interpretation:
     return Interpretation(result.status, result.kind, target, result.question, actions)
 
 
-def _no_route_reason(origin: str, target: str) -> str:
+def _no_route_reason(origin: str, target: str, state: GameState | None = None) -> str:
     """Explain a missing direct route and list the places reachable from here."""
-    reachable = ", ".join(LOCATIONS[place]["name"] for place in LOCATIONS[origin]["connections"])
+    reachable = ", ".join(LOCATIONS[place]["name"] for place in open_connections(state, origin))
     message = (
         f"There is no direct route to {LOCATIONS[target]['name']} "
         f"from {LOCATIONS[origin]['name']}."
     )
+    route = shortest_route(origin, target, state) if is_location_open(state, target) else None
+    if route:
+        # The stops on the way; the destination itself is the last step.
+        stops = ", then ".join(LOCATIONS[place]["name"] for place in route[:-1])
+        return f"{message} To reach the {LOCATIONS[target]['name']}, go to {stops}."
     if reachable:
         return f"{message} From here you can go to: {reachable}."
     return f"{message} There are no routes out of here."
 
 
-def shortest_route(origin: str, target: str) -> tuple[str, ...] | None:
+def shortest_route(origin: str, target: str, state: GameState | None = None) -> tuple[str, ...] | None:
     """Return the locations to travel through after origin, ending at target.
 
-    A breadth-first search over the connections in game/content.py; returns an
-    empty tuple when origin is target and None when no route exists.
+    A breadth-first search over the open connections in game/content.py (locked
+    places count only once ``state`` records their unlock); returns an empty
+    tuple when origin is target and None when no route exists.
     """
     if origin not in LOCATIONS or target not in LOCATIONS:
         return None
@@ -109,7 +135,7 @@ def shortest_route(origin: str, target: str) -> tuple[str, ...] | None:
         current = queue.pop(0)
         if current == target:
             break
-        for neighbour in LOCATIONS[current]["connections"]:
+        for neighbour in open_connections(state, current):
             if neighbour not in previous:
                 previous[neighbour] = current
                 queue.append(neighbour)
@@ -125,7 +151,10 @@ def shortest_route(origin: str, target: str) -> tuple[str, ...] | None:
 
 _ROUTE_QUESTION = re.compile(
     r"\b(?:how\s+(?:(?:do|can|should|would|could|will|shall|might)\s+(?:i|we)\s+|to\s+)"
-    r"(?:get|go|reach|travel|walk|head)|which\s+way|what(?:\s+is|\s+s)?\s+the\s+(?:way|route))\b"
+    r"(?:get|go|reach|travel|walk|head)|which\s+way|what(?:\s+is|\s+s)?\s+the\s+(?:way|route)"
+    # "from which location (can) I go to X", "from where can I reach X"
+    r"|from\s+(?:which|what|where)\b"
+    r"|(?:which|what)\s+(?:location|place)s?\s+(?:leads?|goes|go|connects?)\s+to)\b"
 )
 
 
@@ -155,8 +184,11 @@ def _route_answer(raw_text: str, state: GameState) -> tuple[str | None, str]:
                 "I don't know which place you mean. Name it, for example "
                 "'how do I get to North Clinic?'"
             )
+    if not is_location_open(state, target):
+        # A locked place is never described or routed to before it opens.
+        return None, LOCATIONS[target]["locked_message"]
     name = LOCATIONS[target]["name"]
-    route = shortest_route(state.player_location, target)
+    route = shortest_route(state.player_location, target, state)
     if route == ():
         return target, f"You're already at {name}."
     if route is None:
@@ -178,6 +210,9 @@ def _character_location_answer(character_id: str, state: GameState) -> str:
     return f"{character['name']} is at {LOCATIONS[character['location']]['name']}."
 
 
+NEW_GAME_PROMPT = "Type 'new game' to play again."
+CASE_SOLVED_REPLY = f"{ENDING['solved']} Type 'new game' to play again, or 'quit' to leave Lumen."
+
 MISSING_PERSON_ANSWER = (
     f"Nobody knows where {MISSING_PERSON['short_name']} is — "
     "that's what you're here to find out."
@@ -187,6 +222,13 @@ _WHERE_QUESTION = re.compile(
     r"\s+(?:can|could|do|would|might|should)\s+(?:i|we)\s+find)\b"
 )
 _PRONOUN = re.compile(r"\b(?:he|she|they|him|her|them)\b")
+
+
+def _missing_person_answer(state: GameState) -> str:
+    location_id = MISSING_PERSON["location"]
+    if is_location_open(state, location_id):
+        return f"{MISSING_PERSON['short_name']} should be at the {LOCATIONS[location_id]['name']}."
+    return MISSING_PERSON_ANSWER
 
 
 def _mentions_missing_person(raw_text: str) -> bool:
@@ -205,9 +247,27 @@ def is_character_location_question(raw_text: str) -> bool:
     )
 
 
+_EVERYONE = re.compile(r"\b(?:everyone|everybody|the\s+others|others|other\s+people|all\s+the\s+characters)\b")
+
+
+def is_everyone_question(raw_text: str) -> bool:
+    """ "Where is everyone?", "where are the others", "others location"."""
+    text = _normalize(raw_text)
+    return bool(_EVERYONE.search(text) and re.search(r"\b(?:where|location|locations)\b", text))
+
+
+def _everyone_answer(state: GameState) -> str:
+    # Characters only: the missing person is never listed.
+    return " ".join(_character_location_answer(character_id, state) for character_id in CHARACTERS)
+
+
 def is_standalone_question(raw_text: str) -> bool:
     """Questions answered deterministically; they never continue a clarification."""
-    return is_route_question(raw_text) or is_character_location_question(raw_text)
+    return (
+        is_route_question(raw_text)
+        or is_character_location_question(raw_text)
+        or is_everyone_question(raw_text)
+    )
 
 
 def _last_talk_target(state: GameState) -> str | None:
@@ -220,8 +280,9 @@ def _last_talk_target(state: GameState) -> str | None:
 def _character_location_reply(raw_text: str, state: GameState) -> tuple[str | None, str]:
     """Return (character_id, answer) for a "where is X?" question, read-only."""
     if _mentions_missing_person(raw_text):
-        # Checked first: the missing person's whereabouts are never revealed.
-        return None, MISSING_PERSON_ANSWER
+        # Checked first: the missing person's whereabouts are never revealed
+        # until a story path has opened the way there.
+        return None, _missing_person_answer(state)
     mentioned = _mentioned_ids(raw_text, CHARACTERS)
     if len(mentioned) > 1:
         return None, f"Ask about one person at a time, for example 'where is {_example_name(0)}?'"
@@ -365,6 +426,216 @@ def _within_one_edit(first: str, second: str) -> bool:
     return rows[-1][-1] <= 1
 
 
+# Verbs whose close typos are corrected ("tlak" -> talk, "investgate" -> investigate).
+# Only the first word is checked, only verbs of four or more letters, and never
+# a word the game already understands or that could fit two verbs.
+_CORE_VERBS = (
+    "talk", "speak", "look", "investigate", "search", "examine", "inspect", "travel",
+    "walk", "move", "head", "tell", "show", "inform", "confront", "accuse", "question", "hint",
+)
+_KNOWN_FIRST_WORDS = frozenset({
+    "what", "whats", "when", "where", "which", "while", "have", "make", "take", "lock", "love",
+    "more", "mode", "tale", "tall", "tail", "hear", "here", "held", "help", "hello", "heal",
+    "well", "sell", "fell", "yell", "told", "took", "book", "cook", "hook", "shop", "stop",
+    "snow", "shot", "shoe", "slow", "live", "give", "gave", "save", "seat", "search", "teach",
+    "reach", "peach", "beach", "then", "than", "they", "them", "this", "that", "mind",
+    "hunt", "hits", "hind", "mint", "info", "lead", "read", "dead", "tank", "task", "fact",
+    "most", "mope", "mover", "salk", "peak", "speck", "quest", "inhale", "leak", "had",
+})
+
+
+def _correct_verb_typo(raw_text: str) -> str:
+    match = re.match(r"\s*([A-Za-z]+)(.*)$", raw_text, re.DOTALL)
+    if not match:
+        return raw_text
+    word, rest = match.group(1), match.group(2)
+    lowered = word.lower()
+    if len(lowered) < 3 or lowered in _CORE_VERBS or lowered in _KNOWN_FIRST_WORDS:
+        return raw_text
+    if lowered in _NAME_WORDS or any(
+        lowered in _normalize(alias).split()
+        for location in LOCATIONS.values()
+        for alias in (location["name"], *location["aliases"])
+    ):
+        return raw_text
+    close = [
+        verb for verb in _CORE_VERBS
+        if len(verb) >= 4 and _within_one_edit(lowered, verb)
+        # A three-letter word is a typo only if it keeps the verb's ends ("lok", "tel"),
+        # so "how" never becomes "show".
+        and (len(lowered) > 3 or (lowered[0] == verb[0] and lowered[-1] == verb[-1]))
+    ]
+    if len(close) != 1:
+        return raw_text
+    return close[0] + rest
+
+
+_NAME_SLOTS = (
+    re.compile(r"^(?:talk|speak)\s+(?:to|with)\s+([a-z]+)\b"),
+    re.compile(r"^(?:ask|question|confront|accuse|tell|show|inform|greet)\s+([a-z]+)\b"),
+    re.compile(r"^where\s+(?:is|s)\s+([a-z]+)\b"),
+    re.compile(r"^(?:hey|hi|hello)\s+([a-z]+)\b"),
+)
+_YES = frozenset({"yes", "y", "yeah", "yep", "yup", "sure", "correct", "right", "ok", "okay", "yes please"})
+
+
+def _name_words() -> dict[str, set[str]]:
+    words: dict[str, set[str]] = {}
+    for character_id, character in CHARACTERS.items():
+        for alias in (character["name"], *character["aliases"]):
+            for word in _normalize(alias).split():
+                if len(word) >= 4:
+                    words.setdefault(word, set()).add(character_id)
+    return words
+
+
+_NAME_WORDS = _name_words()
+
+
+def _name_typo(raw_text: str) -> tuple[str, set[str]] | None:
+    """A misspelt name in a person slot ("talk to mra"): (typed word, candidate IDs)."""
+    if _mentioned_ids(raw_text, CHARACTERS) or _mentions_missing_person(raw_text):
+        return None
+    text = _normalize(raw_text)
+    words = [match.group(1) for pattern in _NAME_SLOTS if (match := pattern.match(text))]
+    vocative = re.match(r"\s*([a-z]+)\s*,", raw_text.lower())
+    if vocative:
+        words.append(vocative.group(1))
+    for word in words:
+        if len(word) < 3 or word in _NAME_WORDS:
+            continue
+        candidates = {
+            character_id
+            for name_word, ids in _NAME_WORDS.items()
+            if _within_one_edit(word, name_word)
+            for character_id in ids
+        }
+        if candidates:
+            return word, candidates
+    return None
+
+
+def _did_you_mean_record(
+    raw_text: str,
+    state: GameState,
+    ai_manager,
+    clarification: str | None,
+    word: str,
+    candidates: dict[str, str],
+    ambiguous: str,
+) -> ActionRecord:
+    """Ask "Did you mean X?" for one candidate name and act on a yes; never pick between two.
+
+    ``candidates`` maps each candidate's display name to the word that replaces the typo.
+    """
+    if len(candidates) > 1:
+        answer = f"I'm not sure which {ambiguous} you mean: {' or '.join(sorted(candidates))}? Please use the name."
+        return _record_interpretation(
+            raw_text, Action(raw_text, "unknown"), Validation(False, answer), answer, state
+        )
+    name, replacement = next(iter(candidates.items()))
+    if clarification is None:
+        return _clarification_record(raw_text, state, f"Did you mean {name}?")
+    if " ".join(_normalize(clarification).split()) in _YES:
+        corrected = re.sub(rf"(?i)\b{re.escape(word)}\b", replacement, raw_text, count=1)
+        return process_action(corrected, state, ai_manager)
+    answer = "All right, nothing was done."
+    return _record_interpretation(raw_text, Action(raw_text, "unknown"), Validation(False, answer), answer, state)
+
+
+def _name_typo_record(
+    raw_text: str, state: GameState, ai_manager, clarification: str | None
+) -> ActionRecord | None:
+    """Ask "Did you mean Mara Vale?" and act on a yes; never guess between two people."""
+    typo = _name_typo(raw_text)
+    if typo is None:
+        return None
+    word, ids = typo
+    candidates = {
+        CHARACTERS[character_id]["name"]: _normalize(CHARACTERS[character_id]["name"]).split()[0]
+        for character_id in ids
+    }
+    return _did_you_mean_record(raw_text, state, ai_manager, clarification, word, candidates, "person")
+
+
+_MOVE_VERBS = r"(?:go|move|travel|walk|head|run|return)"
+# Words in a move request that are never a place name, even if close to one.
+_PLACE_FILLER = frozenset({
+    "then", "back", "over", "into", "after", "that", "from", "reach", "which", "where",
+    "place", "location", "there", "here", "have", "should", "could", "would", "with",
+    "this", "next", "first", "straight", "please", "again", "towards", "toward",
+})
+
+
+def _place_typo(raw_text: str, state: GameState) -> tuple[str, dict[str, str]] | None:
+    """A misspelt open place in a move or route request ("go to clinc").
+
+    Only open places are suggested, so a typo never reveals a locked one.
+    """
+    text = _normalize(raw_text)
+    if not (re.match(rf"{_MOVE_VERBS}\b", text) or is_route_question(raw_text)):
+        return None
+    known = {
+        word
+        for location in LOCATIONS.values()
+        for alias in (location["name"], *location["aliases"])
+        for word in _normalize(alias).split()
+    }
+    open_words: dict[str, set[str]] = {}
+    for location_id in open_locations(state):
+        location = LOCATIONS[location_id]
+        for alias in (location["name"], *location["aliases"]):
+            for word in _normalize(alias).split():
+                if len(word) >= 4:
+                    open_words.setdefault(word, set()).add(location_id)
+    for word in text.split():
+        if len(word) < 4 or word in known or word in _PLACE_FILLER or word in _NAME_WORDS:
+            continue
+        if word in _CORE_VERBS or word in _KNOWN_FIRST_WORDS:
+            continue
+        candidates: dict[str, str] = {}
+        for place_word, ids in open_words.items():
+            if _within_one_edit(word, place_word):
+                for location_id in ids:
+                    candidates.setdefault(LOCATIONS[location_id]["name"], place_word)
+        if candidates:
+            return word, candidates
+    return None
+
+
+def _place_typo_record(
+    raw_text: str, state: GameState, ai_manager, clarification: str | None
+) -> ActionRecord | None:
+    typo = _place_typo(raw_text, state)
+    if typo is None:
+        return None
+    word, candidates = typo
+    return _did_you_mean_record(raw_text, state, ai_manager, clarification, word, candidates, "place")
+
+
+_MOVE_SPLIT = re.compile(r"\s*\b(?:and\s+then|and|then|after\s+that)\b\s*")
+
+
+def _move_sequence(raw_text: str) -> tuple[ActionProposal, ...]:
+    """ "go to A and then (go) to B": every part a named place, else ()."""
+    text = _normalize(raw_text)
+    if not re.match(rf"{_MOVE_VERBS}\b", text):
+        return ()
+    parts = [part for part in _MOVE_SPLIT.split(text) if part.strip()]
+    if len(parts) < 2:
+        return ()
+    proposals = []
+    for part in parts:
+        place = re.sub(
+            rf"^(?:{_MOVE_VERBS}\s+)?(?:(?:back|over|on)\s+)?(?:(?:to|into)\s+)?", "", part.strip()
+        ).strip()
+        target = _canonical_location_target(place)
+        if target not in LOCATIONS:
+            return ()
+        proposals.append(ActionProposal("move", target))
+    return tuple(proposals)
+
+
 def classify_control_word(raw_text: str) -> str | None:
     """Return 'cancel' or 'quit' when the whole input is a control word, else None.
 
@@ -384,6 +655,43 @@ def classify_control_word(raw_text: str) -> str | None:
     return None
 
 
+_CONFRONT_VERBS = ("confront ", "accuse ")
+
+_CHARACTER_ALIASES = sorted(
+    (
+        (_normalize(alias), character_id)
+        for character_id, character in CHARACTERS.items()
+        for alias in (character["name"], *character["aliases"])
+    ),
+    key=lambda pair: -len(pair[0]),
+)
+
+
+def _addressed_character(raw_text: str) -> str | None:
+    """The character the player speaks to directly, or None.
+
+    "Sami, did you see him leave?", "ask Orin about the signal?" and "talk to Mara
+    about the storm" address one person. "Should I ask Sami?" does not.
+    """
+    lowered = raw_text.strip().lower()
+    text = _normalize(raw_text)
+    for alias, character_id in _CHARACTER_ALIASES:
+        name = re.escape(alias)
+        if re.match(rf"(?:(?:hey|hi|hello|excuse me)\s+)?{name}\s*[,:]\s*\S", lowered):
+            return character_id
+        if re.match(rf"(?:ask|question)\s+{name}\s+\S", text):
+            return character_id
+        if re.match(rf"(?:talk|speak)\s+(?:to|with)\s+{name}\s+about\s+\S", text):
+            return character_id
+    return None
+
+
+def _confront_item_phrase(raw_text: str) -> str | None:
+    """The evidence named in "confront X with Y" / "accuse X about Y", as typed."""
+    match = re.search(r"\b(?:with|about|over)\s+(.+)$", raw_text.strip().rstrip("?.! "), re.IGNORECASE)
+    return match.group(1).strip() or None if match else None
+
+
 def interpret_action(raw_text: str) -> Action:
     """Turn free-form input into a small deterministic action vocabulary."""
     text = _normalize(raw_text)
@@ -397,6 +705,11 @@ def interpret_action(raw_text: str) -> Action:
     if text.startswith(("talk ", "speak ", "ask ", "question ")):
         target = _match_alias(text, CHARACTERS, "aliases")
         return Action(raw_text, "talk", target)
+
+    if text.startswith(_CONFRONT_VERBS):
+        # "confront Orin with the key ring": the person comes before "with"/"about".
+        person = re.split(r"\b(?:with|about|over)\b", text, maxsplit=1)[0]
+        return Action(raw_text, "confront", _match_alias(person, CHARACTERS, "aliases"))
 
     if text in ("look", "look around", "where am i", "status"):
         return Action(raw_text, "look")
@@ -417,8 +730,11 @@ def validate_action(action: Action, state: GameState) -> Validation:
         # of itself, and the check must not depend on how the move was requested.
         if target == state.player_location:
             return Validation(False, f"You're already at {LOCATIONS[target]['name']}.")
-        if target not in LOCATIONS[state.player_location]["connections"]:
-            return Validation(False, _no_route_reason(state.player_location, target))
+        if not is_location_open(state, target):
+            # Checked before routes, so a locked place's connections are never hinted at.
+            return Validation(False, LOCATIONS[target]["locked_message"])
+        if target not in open_connections(state, state.player_location):
+            return Validation(False, _no_route_reason(state.player_location, target, state))
         return Validation(True, "The route is open.")
 
     if action.kind == "talk":
@@ -428,11 +744,26 @@ def validate_action(action: Action, state: GameState) -> Validation:
             return Validation(False, _elsewhere_reason(action.target))
         return Validation(True, "The person is here.")
 
+    if action.kind == "confront":
+        if action.target not in CHARACTERS:
+            return Validation(False, "I couldn't identify whom you want to confront.")
+        if CHARACTERS[action.target]["location"] != state.player_location:
+            return Validation(False, _elsewhere_reason(action.target))
+        if action.knowledge_id is not None:
+            item = state._knowledge_base.get(action.knowledge_id)
+            if item is None or not state.player_knows(item.knowledge_id):
+                return Validation(False, "You do not know that information yet.")
+            if not item.permitted_to_share:
+                return Validation(False, "That information cannot be shared.")
+        return Validation(True, "The person is here.")
+
     if action.kind == "look":
         return Validation(True, "You can observe your surroundings.")
 
     if action.kind == "investigate":
         clue_id = LOCATIONS[state.player_location]["clue_id"]
+        if clue_id is None:
+            return Validation(False, "There's nothing more to find here.")
         # Player knowledge, not discovered_clues, decides: saves from before
         # Milestone 3.2 list clues the player never received as knowledge.
         if _player_knows_clue(state, clue_id):
@@ -478,8 +809,35 @@ def _player_knows_clue(state: GameState, clue_id: str) -> bool:
     )
 
 
-def _apply_validated_action(action: Action, state: GameState) -> None:
-    """Apply effects to a transaction draft after its caller validated the action."""
+def _player_discovers(state: GameState, clue_id: str, text: str) -> None:
+    """Record the player discovering one clue or detail, once, through a discovery event."""
+    if _player_knows_clue(state, clue_id):
+        return
+    location = LOCATIONS[state.player_location]
+    discover_clue(state, clue_id)
+    dedupe_key = f"clue_discovered:{clue_id}"
+    if any(event.dedupe_key == dedupe_key for event in state.event_history.snapshot()):
+        # A schema 2 save recorded this discovery before knowledge existed,
+        # and its knowledge is not migrated. History is never rewritten, so
+        # learning the clue now is its own one-time event.
+        dedupe_key = f"clue_discovered:{clue_id}:learned"
+    event = create_event(
+        state,
+        event_type="clue_discovered",
+        description=f"The player discovered a clue at {location['name']}.",
+        location_id=state.player_location,
+        details={"clue_id": clue_id, "clue_content": text},
+        dedupe_key=dedupe_key,
+    )
+    _record_event_knowledge(state, event, content=text, kind="fact", label=clue_id, player_knows=True)
+
+
+def _apply_validated_action(action: Action, state: GameState) -> list[str]:
+    """Apply effects to a transaction draft after its caller validated the action.
+
+    Returns any story lines the action set off (confessions, the ending), which
+    Python's story logic decides; the caller adds them to the response.
+    """
     if action.kind == "move":
         origin = state.player_location
         state.player_location = action.target  # validated target and route
@@ -502,15 +860,22 @@ def _apply_validated_action(action: Action, state: GameState) -> None:
                 character_ids=(action.target,),
                 location_id=state.player_location,
                 knowledge_recipients=(action.target,),
-                details={"character_id": action.target, "statement": character["dialogue"]},
+                details={
+                    "character_id": action.target,
+                    "statement": character["dialogue"],
+                    "tone": _conversation_tone(action.raw_text),
+                },
             )
         record_event(state, event)
+        label = f"{character['name']}'s statement"
+        # Matched by speaker and label, not exact wording, so saves made before the
+        # story text was updated reuse their statement instead of duplicating it.
         knowledge = next(
             (
                 item for item in state.knowledge_items
                 if item.kind == "claim"
                 and item.source_character_id == action.target
-                and item.content == character["dialogue"]
+                and item.label == label
             ),
             None,
         )
@@ -520,7 +885,7 @@ def _apply_validated_action(action: Action, state: GameState) -> None:
                 event_id=event.event_id,
                 content=character["dialogue"],
                 kind="claim",
-                label=f"{character['name']}'s statement",
+                label=label,
                 source_character_id=action.target,
             )
         grant_player_knowledge(state, knowledge.knowledge_id)
@@ -537,58 +902,207 @@ def _apply_validated_action(action: Action, state: GameState) -> None:
             )
     elif action.kind == "investigate":
         location = LOCATIONS[state.player_location]
-        clue_id = location["clue_id"]
-        if not _player_knows_clue(state, clue_id):
-            discover_clue(state, clue_id)
-            dedupe_key = f"clue_discovered:{clue_id}"
-            if any(event.dedupe_key == dedupe_key for event in state.event_history.snapshot()):
-                # A schema 2 save recorded this discovery before knowledge existed,
-                # and its knowledge is not migrated. History is never rewritten, so
-                # learning the clue now is its own one-time event.
-                dedupe_key = f"clue_discovered:{clue_id}:learned"
-            event = create_event(
-                    state,
-                    event_type="clue_discovered",
-                    description=f"The player discovered a clue at {location['name']}.",
-                    location_id=state.player_location,
-                    details={"clue_id": clue_id, "clue_content": location["clue_text"]},
-                    dedupe_key=dedupe_key,
-                )
-            _record_event_knowledge(
-                state,
-                event,
-                content=location["clue_text"],
-                kind="fact",
-                label=clue_id,
-                player_knows=True,
-            )
+        _player_discovers(state, location["clue_id"], location["clue_text"])
+    elif action.kind == "look":
+        # Details such as the observatory's belled key ring are noticed by looking.
+        for detail in LOCATIONS[state.player_location]["details"]:
+            _player_discovers(state, detail["id"], detail["text"])
     elif action.kind == "inform":
-        item = state._knowledge_base.get(action.knowledge_id or "")
         # validate_action guarantees the recipient, source and permission.
-        recipient = action.target
-        event = create_event(
+        _share_with(state, action.target, state._knowledge_base.get(action.knowledge_id or ""))
+    elif action.kind == "confront":
+        item = state._knowledge_base.get(action.knowledge_id or "")
+        if item is not None and not _character_knows(state, action.target, item.knowledge_id):
+            _share_with(state, action.target, item)
+        record_event(
             state,
-            event_type="information_shared",
-            description=f"The player told {CHARACTERS[recipient]['name']} one piece of information.",
-            character_ids=(recipient,),
-            location_id=state.player_location,
-            knowledge_recipients=(recipient,),
-            details={
-                "knowledge_id": item.knowledge_id,
-                "source_event_id": item.event_id,
-                "knowledge_kind": item.kind,
-                "speaker_id": "player",
-            },
+            create_event(
+                state,
+                event_type="character_conversation",
+                description=f"The player confronted {CHARACTERS[action.target]['name']}.",
+                character_ids=(action.target,),
+                location_id=state.player_location,
+                details={"character_id": action.target, "tone": "pressed", "confronted": True},
+            ),
         )
-        record_event(state, event)
-        learn_character(
+    return _advance_story(state, action)
+
+
+def _character_knows(state: GameState, character_id: str, knowledge_id: str) -> bool:
+    return any(
+        memory.knowledge_id == knowledge_id
+        for memory in state.character_memories.for_character(character_id)
+    )
+
+
+def _share_with(state: GameState, recipient: str, item) -> None:
+    """Record the player telling one present character one known item."""
+    event = create_event(
+        state,
+        event_type="information_shared",
+        description=f"The player told {CHARACTERS[recipient]['name']} one piece of information.",
+        character_ids=(recipient,),
+        location_id=state.player_location,
+        knowledge_recipients=(recipient,),
+        details={
+            "knowledge_id": item.knowledge_id,
+            "source_event_id": item.event_id,
+            "knowledge_kind": item.kind,
+            "speaker_id": "player",
+        },
+    )
+    record_event(state, event)
+    learn_character(
+        state,
+        character_id=recipient,
+        knowledge_id=item.knowledge_id,
+        event_id=event.event_id,
+        learning_method="informed",
+        source_actor_id="player",
+    )
+
+
+def _conversation_tone(raw_text: str) -> str:
+    text = _normalize(raw_text)
+    pressed = any(
+        re.search(rf"(?<![a-z0-9]){re.escape(_normalize(word))}(?![a-z0-9])", text)
+        for word in CONFRONTATIONAL_WORDS
+    )
+    return "pressed" if pressed else "calm"
+
+
+def _calm_conversations(state: GameState, character_id: str) -> int:
+    # Conversations saved before tones existed were ordinary talks, so they count as calm.
+    return sum(
+        1 for event in state.event_history.snapshot()
+        if event.event_type == "character_conversation"
+        and event.details.get("character_id") == character_id
+        and event.details.get("tone", "calm") == "calm"
+    )
+
+
+def _quote(character_id: str, text: str) -> str:
+    return f'{CHARACTERS[character_id]["name"]}: "{text}"'
+
+
+def _evidence_held(state: GameState, labels) -> int:
+    return len({
+        item.label for item in state.knowledge_items
+        if item.label in labels and state.player_knows(item.knowledge_id)
+    })
+
+
+def _beat_triggered(state: GameState, beat: dict) -> bool:
+    """Calm-trust and shown-item triggers; evidence confrontations are handled apart."""
+    trigger = beat["trigger"]
+    character_id = beat["character_id"]
+    if "calm_conversations" in trigger and (
+        _calm_conversations(state, character_id) >= trigger["calm_conversations"]
+    ):
+        return True
+    shown = trigger.get("shown_any", ())
+    return any(
+        state._knowledge_base.get(memory.knowledge_id).label in shown
+        for memory in state.character_memories.for_character(character_id)
+    )
+
+
+def _fire_beat(state: GameState, beat_id: str) -> list[str]:
+    beat = STORY_BEATS[beat_id]
+    character_id = beat["character_id"]
+    location_id = beat.get("unlocks")
+    was_open = location_id is None or is_location_open(state, location_id)
+    _record_story_beat(state, beat_id)
+    lines = [_quote(character_id, beat["text"])]
+    if location_id and not was_open:
+        place = LOCATIONS[location_id]["name"]
+        if location_id == MISSING_PERSON["location"] and _normalize(place) not in _normalize(beat["text"]):
+            lines.append(
+                f"{CHARACTERS[character_id]['name']} tells you where "
+                f"{MISSING_PERSON['short_name']} is: the {place}."
+            )
+        gates = [LOCATIONS[other]["name"] for other in open_connections(state, location_id)]
+        lines.append(f"You now know the way to the {place}, from {' or '.join(gates)}.")
+    return lines
+
+
+def _confrontation_lines(state: GameState, character_id: str) -> list[str]:
+    """A character with an evidence beat confesses with enough evidence, else deflects."""
+    for beat_id, beat in STORY_BEATS.items():
+        trigger = beat["trigger"]
+        if beat["character_id"] != character_id or "confronted_with_evidence" not in trigger:
+            continue
+        if beat_happened(state, beat_id):
+            return [f"{CHARACTERS[character_id]['name']} has nothing more to add."]
+        held = _evidence_held(state, trigger["evidence"])
+        if held >= trigger["confronted_with_evidence"]:
+            return _fire_beat(state, beat_id)
+        tiers = [line for threshold, line in CHARACTERS[character_id]["deflections"] if held >= threshold]
+        return [_quote(character_id, tiers[-1])]
+    return []
+
+
+def _is_evidence_for(character_id: str, item) -> bool:
+    return item is not None and any(
+        beat["character_id"] == character_id and item.label in beat["trigger"].get("evidence", ())
+        for beat in STORY_BEATS.values()
+    )
+
+
+def _solve_case(state: GameState) -> list[str]:
+    if case_solved(state):
+        return []
+    location_id = MISSING_PERSON["location"]
+    path = next(
+        (
+            beat["path"] for beat_id, beat in STORY_BEATS.items()
+            if beat.get("unlocks") == location_id and beat_happened(state, beat_id)
+        ),
+        unlock_path(state, location_id),
+    )
+    record_event(
+        state,
+        create_event(
             state,
-            character_id=recipient,
-            knowledge_id=item.knowledge_id,
-            event_id=event.event_id,
-            learning_method="informed",
-            source_actor_id="player",
-        )
+            event_type="case_solved",
+            description=f"The player found {MISSING_PERSON['name']}.",
+            location_id=location_id,
+            details={"location_id": location_id, "path": path},
+            dedupe_key="case_solved",
+        ),
+    )
+    lines = [ENDING["arrival"], ENDING["greeting"]]
+    if path and f"path_{path.lower()}" in ENDING:
+        lines.append(ENDING[f"path_{path.lower()}"])
+    lines.extend((ENDING["notebook"], ENDING["closing"], ENDING["solved"], NEW_GAME_PROMPT))
+    return lines
+
+
+def _advance_story(state: GameState, action: Action) -> list[str]:
+    """Python-owned story logic run after each applied action, inside its transaction."""
+    if action.kind == "move":
+        return _solve_case(state) if action.target == MISSING_PERSON["location"] else []
+    character_id = action.target
+    if action.kind not in ("talk", "inform", "confront") or character_id not in CHARACTERS:
+        return []
+    character = CHARACTERS[character_id]
+    item = state._knowledge_base.get(action.knowledge_id or "")
+    lines = []
+    if item is not None and item.label in character.get("reactions", {}):
+        lines.append(_quote(character_id, character["reactions"][item.label]))
+    for beat_id, beat in STORY_BEATS.items():
+        if (
+            beat["character_id"] == character_id
+            and not beat_happened(state, beat_id)
+            and _beat_triggered(state, beat)
+        ):
+            lines.extend(_fire_beat(state, beat_id))
+    # Showing evidence to the person it implicates is a confrontation too.
+    if action.kind == "confront" or _is_evidence_for(character_id, item):
+        lines.extend(_confrontation_lines(state, character_id))
+    if action.kind == "confront" and not lines:
+        lines.append(_quote(character_id, character["pressed_line"]))
+    return lines
 
 
 def _record_event_knowledge(
@@ -672,6 +1186,61 @@ def record_knowledge_event(
     return item.knowledge_id
 
 
+def _record_story_beat(state: GameState, beat_id: str):
+    """Record one designer-written story beat on a draft; returns its claim, or None if done.
+
+    The beat's text becomes a claim by its character: a ``story_beat`` event with
+    the speaker as participant, a knowledge item the player is told, and the
+    speaker's own "participated" memory. A beat that unlocks a location also
+    records a one-time ``location_unlocked`` event with its path.
+    """
+    beat = STORY_BEATS[beat_id]
+    if beat_happened(state, beat_id):
+        return None
+    character_id = beat["character_id"]
+    character = CHARACTERS[character_id]
+    event = create_event(
+        state,
+        event_type="story_beat",
+        description=f"{character['name']}: {beat['label']}.",
+        character_ids=(character_id,),
+        location_id=character["location"],
+        details={"beat_id": beat_id, "character_id": character_id},
+        dedupe_key=f"story_beat:{beat_id}",
+    )
+    item = _record_event_knowledge(
+        state,
+        event,
+        content=beat["text"],
+        kind="claim",
+        label=beat["label"],
+        source_character_id=character_id,
+        player_knows=True,
+    )
+    location_id = beat.get("unlocks")
+    if location_id and not is_location_open(state, location_id):
+        record_event(
+            state,
+            create_event(
+                state,
+                event_type="location_unlocked",
+                description=f"The way to {LOCATIONS[location_id]['name']} is now known.",
+                location_id=location_id,
+                details={"location_id": location_id, "path": beat["path"], "beat_id": beat_id},
+                dedupe_key=f"location_unlocked:{location_id}",
+            ),
+        )
+    return item
+
+
+def record_story_beat(state: GameState, beat_id: str) -> str | None:
+    """Atomically record a story beat (Python-decided); returns the claim's knowledge ID."""
+    draft = _draft_world_state(state)
+    item = _record_story_beat(draft, beat_id)
+    _commit_world_state(state, draft)
+    return item.knowledge_id if item else None
+
+
 def record_independent_discovery(
     state: GameState,
     *,
@@ -714,6 +1283,14 @@ def record_independent_discovery(
     return item.knowledge_id
 
 
+def _look_text(location_id: str, with_details: bool = True) -> str:
+    location = LOCATIONS[location_id]
+    parts = [f"{location['name']}: {location['description']}"]
+    if with_details:
+        parts.extend(detail["text"] for detail in location["details"])
+    return " ".join(parts)
+
+
 def generate_story_response(action: Action, validation: Validation, state: GameState) -> str:
     """Produce deterministic narrative text without changing game state."""
     if not validation.allowed:
@@ -724,14 +1301,19 @@ def generate_story_response(action: Action, validation: Validation, state: GameS
     if action.kind == "talk":
         return CHARACTERS[action.target]["dialogue"]
     if action.kind == "look":
-        location = LOCATIONS[state.player_location]
-        return f"{location['name']}: {location['description']}"
+        return _look_text(state.player_location)
     if action.kind == "investigate":
         location = LOCATIONS[state.player_location]
         return location["clue_text"]
     if action.kind == "inform":
         item = state._knowledge_base.get(action.knowledge_id or "")
         return f"You told {CHARACTERS[action.target]['name']} about {_item_reference(item)}."
+    if action.kind == "confront":
+        name = CHARACTERS[action.target]["name"]
+        item = state._knowledge_base.get(action.knowledge_id or "")
+        if item is None:
+            return f"You confront {name}."
+        return f"You confront {name} with {_item_reference(item)}."
     return validation.reason
 
 
@@ -747,6 +1329,7 @@ def _ai_request(raw_text: str, state: GameState, clarification: str | None = Non
                 "aliases": list(item["aliases"]),
             }
             for location_id, item in LOCATIONS.items()
+            if location_id in open_locations(state)
         ],
         "characters": [
             {
@@ -761,8 +1344,7 @@ def _ai_request(raw_text: str, state: GameState, clarification: str | None = Non
         # Only clues the player actually knows: saves from before Milestone 3.2
         # list discovered clues that were never received as knowledge.
         "discovered_clues": [
-            location["clue_id"] for location in LOCATIONS.values()
-            if _player_knows_clue(state, location["clue_id"])
+            clue_id for clue_id in sorted(CLUE_IDS) if _player_knows_clue(state, clue_id)
         ],
         "player_knowledge": [
             {
@@ -813,7 +1395,7 @@ _ACTION_WORDS = (
     r"speak(?:s|ing|spoke|spoken)|ask(?:s|ed|ing)?|question(?:s|ed|ing)?|"
     r"interview(?:s|ed|ing)?|look(?:s|ed|ing)?|tell(?:s|ing|told)?|"
     r"inform(?:s|ed|ing)?|share(?:s|d|ing)?|explain(?:s|ed|ing)?|"
-    r"show(?:s|ed|ing|n)?|let(?:s|ting)?"
+    r"show(?:s|ed|ing|n)?|let(?:s|ting)?|confront(?:s|ed|ing)?|accus(?:e|es|ed|ing)"
 )
 # An explicit request to pass information to a character.
 _SHARE_PATTERN = (
@@ -974,6 +1556,10 @@ def _action_intent_kinds(raw_text: str) -> tuple[str, ...]:
         (match.start(), "inform")
         for match in re.finditer(_SHARE_PATTERN, text)
     )
+    intents.extend(
+        (match.start(), "confront")
+        for match in re.finditer(r"\b(?:confront|accuse)\b", text)
+    )
     return tuple(kind for _, kind in sorted(intents))
 
 
@@ -1097,6 +1683,29 @@ def _information_fallback(
     return ()
 
 
+def _resolve_confront_item(
+    raw_text: str, action: Action, state: GameState, clarification: str | None
+) -> Action | ActionRecord:
+    """Attach the evidence named in "confront X with Y", or answer why it can't be."""
+    phrase = _confront_item_phrase(raw_text)
+    if phrase is None:
+        return action
+    matches = _best_matching_items(phrase, _known_shareable_items(state))
+    if len(matches) > 1 and clarification:
+        matches = _best_matching_items(clarification, matches) or matches
+    if not matches:
+        answer = f"You don't know anything about {phrase} yet."
+        return _record_interpretation(
+            raw_text, Action(raw_text, "confront", action.target), Validation(False, answer), answer, state
+        )
+    if len(matches) > 1:
+        names = [_item_reference(item) for item in matches]
+        return _clarification_record(
+            raw_text, state, f"Which do you mean: {', '.join(names[:-1])} or {names[-1]}?"
+        )
+    return Action(raw_text, "confront", action.target, matches[0].knowledge_id)
+
+
 def _model_question_record(
     raw_text: str, state: GameState, question: str, clarification: str | None = None
 ) -> ActionRecord:
@@ -1142,8 +1751,13 @@ def _record_interpretation(
     draft: GameState | None = None,
 ) -> ActionRecord:
     """Stage the action record on ``draft`` (or a fresh one) and commit everything together."""
+    typed = _TYPED_TEXT.get()
+    interpreted = None
+    if typed is not None and typed != raw_text:
+        raw_text, interpreted = typed, raw_text
     record = ActionRecord(
         raw_text=raw_text,
+        interpreted_text=interpreted,
         kind=action.kind,
         target=action.target,
         accepted=validation.allowed,
@@ -1157,20 +1771,41 @@ def _record_interpretation(
     return record
 
 
-def _apply_interpretation(raw_text: str, action: Action, state: GameState) -> ActionRecord:
+def _statement_known(state: GameState, character_id: str) -> bool:
+    label = f"{CHARACTERS[character_id]['name']}'s statement"
+    return any(
+        item.kind == "claim" and item.source_character_id == character_id
+        and item.label == label and state.player_knows(item.knowledge_id)
+        for item in state.knowledge_items
+    )
+
+
+def _apply_interpretation(
+    raw_text: str, action: Action, state: GameState, ai_manager: AIManager | None = None
+) -> ActionRecord:
     action = _canonicalize_action(action)
     validation = validate_action(action, state)
     draft = _draft_world_state(state)
-    if validation.allowed:
-        _apply_validated_action(action, draft)
-    response = generate_story_response(action, validation, draft)
+    repeat_talk = (
+        validation.allowed and action.kind == "talk" and _statement_known(state, action.target)
+    )
+    story_lines = _apply_validated_action(action, draft) if validation.allowed else []
+    if repeat_talk:
+        # The statement was already heard. A story beat speaks for itself; otherwise
+        # the character answers with a validated AI line or a designer line.
+        lines = story_lines or [character_line(raw_text, action.target, draft, ai_manager).line]
+        response = "\n".join(lines)
+    else:
+        response = "\n".join((generate_story_response(action, validation, draft), *story_lines))
     record_text = raw_text
     if action.raw_text != raw_text:
         record_text = action.raw_text
     return _record_interpretation(record_text, action, validation, response, state, draft)
 
 
-def _apply_sequence(raw_text: str, proposed_actions: tuple, state: GameState) -> ActionRecord:
+def _apply_sequence(
+    raw_text: str, proposed_actions: tuple, state: GameState, failure_prefix: str = ""
+) -> ActionRecord:
     """Validate ordered steps against a draft state, then commit them atomically."""
     draft = _draft_world_state(state)
     responses = []
@@ -1182,10 +1817,11 @@ def _apply_sequence(raw_text: str, proposed_actions: tuple, state: GameState) ->
         if not validation.allowed:
             sequence_action = Action(raw_text, "sequence")
             return _record_interpretation(
-                raw_text, sequence_action, validation, validation.reason, state
+                raw_text, sequence_action, validation, failure_prefix + validation.reason, state
             )
-        _apply_validated_action(action, draft)
+        story_lines = _apply_validated_action(action, draft)
         responses.append(generate_story_response(action, validation, draft))
+        responses.extend(story_lines)
 
     sequence_action = Action(raw_text, "sequence")
     validation = Validation(True, "Every proposed step passed world-rule validation.")
@@ -1203,6 +1839,11 @@ def _commit_world_state(state: GameState, draft: GameState) -> None:
     state._commit_world_from(draft)
 
 
+# What the player typed for the input being processed. Records keep it as raw_text;
+# a corrected wording the game acted on is kept separately as interpreted_text.
+_TYPED_TEXT: ContextVar[str | None] = ContextVar("typed_text", default=None)
+
+
 def process_action(
     raw_text: str,
     state: GameState,
@@ -1210,6 +1851,23 @@ def process_action(
     clarification: str | None = None,
 ) -> ActionRecord:
     """Interpret, validate, apply only allowed actions, and record every attempt."""
+    if _TYPED_TEXT.get() is not None:
+        # A corrected input processed again ("Did you mean Mara Vale?" -> yes):
+        # the outer call already knows what the player typed.
+        return _process_action(raw_text, state, ai_manager, clarification)
+    token = _TYPED_TEXT.set(raw_text)
+    try:
+        return _process_action(raw_text, state, ai_manager, clarification)
+    finally:
+        _TYPED_TEXT.reset(token)
+
+
+def _process_action(
+    raw_text: str,
+    state: GameState,
+    ai_manager: AIManager | None = None,
+    clarification: str | None = None,
+) -> ActionRecord:
     if not raw_text.strip() or classify_control_word(raw_text) is not None:
         # Blank input and control words are never sent to the AI. The input loop
         # handles them first; this guard covers any other caller.
@@ -1220,6 +1878,42 @@ def process_action(
             "There's nothing to do.",
             state,
         )
+
+    if case_solved(state):
+        # The story is over; nothing else can change the world.
+        return _record_interpretation(
+            raw_text,
+            Action(raw_text, "unknown"),
+            Validation(False, "The case is solved."),
+            CASE_SOLVED_REPLY,
+            state,
+        )
+
+    raw_text = _correct_verb_typo(raw_text)
+
+    name_typo = _name_typo_record(raw_text, state, ai_manager, clarification)
+    if name_typo is not None:
+        return name_typo
+
+    place_typo = _place_typo_record(raw_text, state, ai_manager, clarification)
+    if place_typo is not None:
+        return place_typo
+
+    if is_everyone_question(raw_text):
+        return _record_interpretation(
+            raw_text,
+            Action(raw_text, "where"),
+            Validation(True, "Location information only; no world state was changed."),
+            _everyone_answer(state),
+            state,
+        )
+
+    addressed = _addressed_character(raw_text)
+    if addressed is not None and clarification is None:
+        # Words spoken to a character are conversation, even as a question: the
+        # only effect is talking to that person, so the question rule (which keeps
+        # commands phrased as questions from acting) does not block them.
+        return _apply_interpretation(raw_text, Action(raw_text, "talk", addressed), state, ai_manager)
 
     if is_route_question(raw_text):
         target, answer = _route_answer(raw_text, state)
@@ -1256,12 +1950,27 @@ def process_action(
         clarification is not None and is_question_or_hypothetical(clarification)
     ):
         # Questions and hypotheticals never execute an action of any kind, on any
-        # path. Looking around changes nothing, so "where am I" still answers.
-        if clarification is not None or interpret_action(raw_text).kind != "look":
-            reply = NOTHING_SHARED if _mentions_sharing(raw_text) else QUESTION_REPLY
+        # path. "Where am I?" still describes the place, but notices no details:
+        # looking around can record a discovery, and a question must not.
+        if clarification is None and interpret_action(raw_text).kind == "look":
+            description = _look_text(state.player_location, with_details=False)
             return _record_interpretation(
-                raw_text, Action(raw_text, "unknown"), Validation(False, reply), reply, state
+                raw_text,
+                Action(raw_text, "look"),
+                Validation(True, "Description only; no world state was changed."),
+                description,
+                state,
             )
+        reply = NOTHING_SHARED if _mentions_sharing(raw_text) else QUESTION_REPLY
+        return _record_interpretation(
+            raw_text, Action(raw_text, "unknown"), Validation(False, reply), reply, state
+        )
+
+    moves = _move_sequence(raw_text)
+    if moves:
+        # Deterministic: each step is validated against the draft, all or nothing.
+        # A failed step names where the route breaks, which may be a later stop.
+        return _apply_sequence(raw_text, moves, state, failure_prefix="You haven't moved. ")
 
     information_fallback = _information_fallback(raw_text, state, clarification)
     if isinstance(information_fallback, str):
@@ -1270,6 +1979,11 @@ def process_action(
         return _apply_proposals(raw_text, information_fallback, state)
 
     action = interpret_action(raw_text)
+    if action.kind == "confront":
+        resolved = _resolve_confront_item(raw_text, action, state, clarification)
+        if isinstance(resolved, ActionRecord):
+            return resolved
+        action = resolved
     information_intent = bool(re.search(_SHARE_PATTERN, _normalize(raw_text)))
     if action.kind != "unknown" and (
         len(_action_intent_kinds(raw_text)) > 1 or information_intent
@@ -1277,7 +1991,7 @@ def process_action(
         # Don't let the single-step parser consume the first part of a compound request.
         action = Action(raw_text, "unknown")
     if action.kind != "unknown":
-        return _apply_interpretation(raw_text, action, state)
+        return _apply_interpretation(raw_text, action, state, ai_manager)
 
     result = None
     if ai_manager is not None:

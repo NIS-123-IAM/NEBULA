@@ -5,17 +5,18 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.content_sets import SEARCHABLE
 from game.content import LOCATIONS
 from game.engine import process_action, record_knowledge_event
 from game.state import create_event, new_game_state
 from game.state_store import load_game, save_game
 
-CLUE_IDS = [location["clue_id"] for location in LOCATIONS.values()]
+CLUE_IDS = [location["clue_id"] for location in SEARCHABLE.values()]
 
 
 def state_with_every_clue():
     state = new_game_state()
-    for location_id in LOCATIONS:
+    for location_id in SEARCHABLE:
         state.player_location = location_id
         process_action("investigate", state)
     return state

@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from game.content import CHARACTERS, LOCATIONS
+from game.content import CHARACTERS
+from tests.content_sets import SEARCHABLE
 from game.engine import _ai_request, process_action
 from game.state import new_game_state
 from game.state_store import load_game, save_game
@@ -16,7 +17,7 @@ SEARCHED = "You have already searched this location thoroughly."
 def legacy_state(location_id: str):
     """Like a pre-3.2 save: every clue listed as discovered, none known."""
     state = new_game_state()
-    state.discovered_clues = [location["clue_id"] for location in LOCATIONS.values()]
+    state.discovered_clues = [location["clue_id"] for location in SEARCHABLE.values()]
     state.player_location = location_id
     return state
 
@@ -38,7 +39,7 @@ def short_name(clue_id: str) -> str:
 
 class LegacyClueTests(unittest.TestCase):
     def test_investigating_teaches_a_legacy_clue_exactly_once(self) -> None:
-        for location_id, location in LOCATIONS.items():
+        for location_id, location in SEARCHABLE.items():
             clue_id = location["clue_id"]
             with self.subTest(location=location_id):
                 state = legacy_state(location_id)
@@ -60,7 +61,7 @@ class LegacyClueTests(unittest.TestCase):
                 self.assertEqual(len(discovery_events(state, clue_id)), 1)
 
     def test_learned_legacy_clue_can_be_shared_by_short_name(self) -> None:
-        for location_id, location in LOCATIONS.items():
+        for location_id, location in SEARCHABLE.items():
             clue_id = location["clue_id"]
             for character_id, character in CHARACTERS.items():
                 with self.subTest(clue=clue_id, character=character_id):
@@ -75,7 +76,11 @@ class LegacyClueTests(unittest.TestCase):
                     state.player_location = character["location"]
                     record = process_action(f"tell {first} about the {short_name(clue_id)}", state)
                     self.assertTrue(record.accepted, record.reason)
-                    memories = state.character_memories.for_character(character_id)
+                    # Milestone 3.3: a story beat may add the speaker's own claim.
+                    memories = [
+                        m for m in state.character_memories.for_character(character_id)
+                        if m.learning_method == "informed"
+                    ]
                     self.assertEqual([m.knowledge_id for m in memories],
                                      [clue_items(state, clue_id)[0].knowledge_id])
 
@@ -90,13 +95,13 @@ class LegacyClueTests(unittest.TestCase):
 
 class AIContextTests(unittest.TestCase):
     def test_ai_context_lists_only_clues_the_player_knows(self) -> None:
-        for location_id, location in LOCATIONS.items():
+        for location_id, location in SEARCHABLE.items():
             with self.subTest(learned=location_id):
                 state = legacy_state(location_id)
                 process_action("investigate", state)
                 context = json.loads(_ai_request("hello there", state).context_json)
                 self.assertEqual(context["discovered_clues"], [location["clue_id"]])
-                for other in LOCATIONS.values():
+                for other in SEARCHABLE.values():
                     if other["clue_id"] != location["clue_id"]:
                         self.assertNotIn(other["clue_id"], context["discovered_clues"])
                         self.assertNotIn(other["clue_id"], [k["label"] for k in context["player_knowledge"]])
@@ -110,7 +115,7 @@ class AIContextTests(unittest.TestCase):
 class LegacySaveTests(unittest.TestCase):
     def _legacy_payload(self, version: int, with_discovery_events: bool) -> dict:
         source = new_game_state()
-        for location_id in LOCATIONS:
+        for location_id in SEARCHABLE:
             source.player_location = location_id
             process_action("investigate", source)
         source.player_location = "town_square"
@@ -134,7 +139,7 @@ class LegacySaveTests(unittest.TestCase):
                 old_events = state.event_history.snapshot()
                 self.assertEqual(state.player_knowledge_ids, [])
 
-                for location_id, location in LOCATIONS.items():
+                for location_id, location in SEARCHABLE.items():
                     state.player_location = location_id
                     record = process_action("investigate", state)
                     self.assertTrue(record.accepted, record.reason)
@@ -143,7 +148,7 @@ class LegacySaveTests(unittest.TestCase):
 
                 # Old history is kept as it was; learning only appends.
                 self.assertEqual(state.event_history.snapshot()[:len(old_events)], old_events)
-                self.assertEqual(len(state.player_knowledge_ids), len(LOCATIONS))
+                self.assertEqual(len(state.player_knowledge_ids), len(SEARCHABLE))
                 self.assertEqual(path.read_bytes(), raw)
 
                 save_path = Path(temp_dir) / "resaved.json"
@@ -153,7 +158,7 @@ class LegacySaveTests(unittest.TestCase):
 
 class ShareConfirmationTests(unittest.TestCase):
     def test_confirmation_names_every_clue(self) -> None:
-        for location_id, location in LOCATIONS.items():
+        for location_id, location in SEARCHABLE.items():
             clue_id = location["clue_id"]
             for character_id, character in CHARACTERS.items():
                 with self.subTest(clue=clue_id, character=character_id):
@@ -164,8 +169,9 @@ class ShareConfirmationTests(unittest.TestCase):
                     record = process_action(
                         f"tell {character['name'].split()[0]} about the {clue_id.replace('_', ' ')}", state
                     )
+                    # Milestone 3.3: story lines (a reaction, a confession) may follow.
                     self.assertEqual(
-                        record.response,
+                        record.response.split("\n")[0],
                         f"You told {character['name']} about the {clue_id.replace('_', ' ')}.",
                     )
 
