@@ -198,6 +198,34 @@ class ExpressionTests(unittest.TestCase):
         self.assertEqual(expression_for(loaded, "sami_reed"), "relieved")
         self.assertEqual(expression_for(loaded, "mara_vale"), "neutral")
 
+    def faces_in_state(self) -> dict[str, str]:
+        return {person["id"]: person["expression"] for person in self.bridge.view()["characters"]}
+
+    def test_the_state_gives_each_characters_face_before_anything_is_said(self) -> None:
+        self.assertEqual(self.faces_in_state(),
+                         {"mara_vale": "neutral", "sami_reed": "nervous", "orin_bell": "neutral"})
+        self.go_to_orin()
+        self.say("investigate", "look around")  # two of Orin's evidence
+        self.assertEqual(self.faces_in_state()["orin_bell"], "uneasy")
+
+    def test_the_state_never_shows_a_beat_face_early(self) -> None:
+        for path in (PATH_A, PATH_B):
+            self.setUp()
+            for command in path[:-1]:
+                self.bridge.say(command)
+                for person, face in self.faces_in_state().items():
+                    beat_face, beat = BEAT_FACES[person]
+                    if face == beat_face:
+                        self.assertTrue(beat_happened(self.bridge.state, beat), (command, person))
+                # A face that belongs to one reply never stays in the state.
+                self.assertNotEqual(self.faces_in_state()["mara_vale"], "thinking")
+        self.assertEqual(self.faces_in_state()["sami_reed"], "nervous")  # Path B never earns his confession
+
+    def test_the_state_keeps_faces_earned_by_a_beat(self) -> None:
+        self.say(*PATH_A[:-1])
+        faces = self.faces_in_state()
+        self.assertEqual((faces["sami_reed"], faces["orin_bell"]), ("relieved", "ashamed"))
+
     def test_the_ending_block_names_voss_portrait(self) -> None:
         self.assertNotIn("ending", self.bridge.view())
         reply = self.say(*PATH_B)

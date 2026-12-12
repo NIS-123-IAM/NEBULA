@@ -9,7 +9,7 @@ extends SceneTree
 ##
 ## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
 ## atmosphere, portraits, glance, labels, story, launcher, reuse, launchfail,
-## title, ending, notebook, expressions.
+## title, ending, notebook, expressions, opening.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -397,6 +397,31 @@ func _portraits() -> void:
 				_fail("the dialogue did not open")
 			elif not _main.hud.portrait_shown().ends_with("/%s_neutral.png" % _args["person"]):
 				_fail("the dialogue shows portrait '%s'" % _main.hud.portrait_shown())
+			else:
+				_pass()
+
+
+## The dialogue opens with the face the state gives, before any reply.
+## Args: person, opening (the portrait file expected at once).
+func _opening() -> void:
+	match _step:
+		0:
+			if _open_dialogue_with(_args["person"]):
+				_next()
+		1:
+			if _step_time < 0.3:
+				return
+			_main.interact()
+			if not _main.hud.dialogue_open:
+				_fail("the dialogue did not open")
+			elif not _main.hud.portrait_shown().ends_with("/" + str(_args["opening"])):
+				_fail("the dialogue opened with '%s'" % _main.hud.portrait_shown())
+			else:
+				_next()
+		2:
+			# The reply agrees with the opening face.
+			if not _main.hud.portrait_shown().ends_with("/" + str(_args["opening"])):
+				_fail("after the reply the portrait is '%s'" % _main.hud.portrait_shown())
 			else:
 				_pass()
 

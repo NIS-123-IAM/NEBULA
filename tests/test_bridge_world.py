@@ -3,7 +3,7 @@
 import unittest
 from pathlib import Path
 
-from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, OBJECTIVE, OPENING
+from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, OBJECTIVE, OPENING, PORTRAITS
 from game.engine import CASE_SOLVED_REPLY, process_action
 from game.session import HELP_TEXT
 from game.state import new_game_state
@@ -40,7 +40,10 @@ class WorldStateTests(BridgeTestCase):
         state = self.ok("GET", "/state")["state"]
         self.assertEqual(
             state["characters"],
-            [{"id": cid, "name": c["name"], "location": c["location"]} for cid, c in CHARACTERS.items()],
+            [
+                {"id": cid, "name": c["name"], "location": c["location"], "expression": PORTRAITS[cid]["default"]}
+                for cid, c in CHARACTERS.items()
+            ],
         )
         self.assertNotIn("missing_person", state)
 

@@ -97,9 +97,14 @@ class GameBridge:
                 for person_id, person in CHARACTERS.items()
                 if person["location"] == here
             ],
-            # Everyone standing in an open place, so a screen can show them there.
+            # Everyone standing in an open place, so a screen can show them there,
+            # with the face they show before anything is said (no reply events, so
+            # never a face that belongs to one reply, such as Mara's deduction).
             "characters": [
-                {"id": person_id, "name": person["name"], "location": person["location"]}
+                {
+                    "id": person_id, "name": person["name"], "location": person["location"],
+                    "expression": expression_for(state, person_id),
+                }
                 for person_id, person in CHARACTERS.items()
                 if person["location"] in places
             ],

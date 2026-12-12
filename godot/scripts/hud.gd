@@ -126,13 +126,13 @@ func set_status(text: String) -> void:
 
 # Dialogue.
 
-func open_dialogue(person_id: String, person_name: String) -> void:
+func open_dialogue(person_id: String, person_name: String, expression: String = "neutral") -> void:
 	dialogue_open = true
 	dialogue_person = person_id
 	_dialogue_name.text = person_name
 	_dialogue_log.clear()
-	# Neutral until the server's first reply says how they look.
-	set_portrait(person_id, "neutral")
+	# The face the server last gave them, until its reply says how they look now.
+	set_portrait(person_id, expression)
 	set_thinking(false)
 	_dialogue.visible = true
 	_dialogue_input.clear()

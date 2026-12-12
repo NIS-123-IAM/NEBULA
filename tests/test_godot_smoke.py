@@ -354,6 +354,21 @@ class GodotScreenTests(unittest.TestCase):
         self.assertTrue(beat_happened(bridge.state, "orin_confession"))
         self.assertEqual(expression_for(bridge.state, "orin_bell"), "ashamed")
 
+    def opening_portrait(self, state, person: str, expected: str) -> None:
+        with tempfile.TemporaryDirectory() as portraits:
+            for expression in ("neutral", expected):
+                (Path(portraits) / f"{person}_{expression}.png").write_bytes(tiny_png())
+            self.scenario("opening", state, person=person, opening=f"{person}_{expected}.png",
+                          portraits=Path(portraits).as_posix())
+
+    def test_sami_opens_nervous_without_a_neutral_flash(self) -> None:
+        self.opening_portrait(played("go to clinic"), "sami_reed", "nervous")
+
+    def test_orin_opens_uneasy_once_two_of_his_evidence_are_held(self) -> None:
+        state = played("go to clinic", "go to observatory", "investigate", "look around")
+        self.assertEqual(expression_for(state, "orin_bell"), "uneasy")
+        self.opening_portrait(state, "orin_bell", "uneasy")
+
     def test_real_portraits_cover_every_expression(self) -> None:
         folder = PROJECT / "assets" / "portraits"
         for character_id, portrait in PORTRAITS.items():

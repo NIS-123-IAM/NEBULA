@@ -311,7 +311,7 @@ func interact() -> void:
 		return
 	var item_id: String = _focus.get_meta("id")
 	if _focus.get_meta("kind") == "person":
-		hud.open_dialogue(item_id, str(_focus.get_meta("label")))
+		hud.open_dialogue(item_id, str(_focus.get_meta("label")), _current_expression(item_id))
 		_request("talk", "/action", {"kind": "talk", "target": item_id, "via": "interact"})
 	else:
 		_request("spot", "/action", {"kind": _focus.get_meta("action"), "via": "interact"})
@@ -430,6 +430,14 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 			hud.show_message(text)
 	if state.get("case_solved", false) and not was_solved and state.has("ending"):
 		_show_ending()
+
+
+## How the server says someone looks right now, before anything is said.
+func _current_expression(person_id: String) -> String:
+	for person in state.get("characters", []):
+		if person.get("id", "") == person_id:
+			return str(person.get("expression", "neutral"))
+	return "neutral"
 
 
 ## The face the server says the character in the dialogue now shows.
