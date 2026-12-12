@@ -58,6 +58,8 @@ func show_ending(ending: Dictionary) -> void:
 	var credits: Dictionary = ending.get("credits", {})
 	_add_credit(str(credits.get("team", "")), 24, Color.WHITE)
 	_add_credit(str(credits.get("made_with", "")), 17, Ui.NOTE_COLOR)
+	if str(credits.get("built_with", "")) != "":
+		_add_credit(str(credits["built_with"]), 20, Ui.GOLD)
 	if not credits.get("sounds", []).is_empty():
 		var gap := Control.new()
 		gap.custom_minimum_size = Vector2(0, 10)

@@ -817,6 +817,8 @@ func _ending() -> void:
 				_fail("the summary lacks the evidence count: " + summary)
 			elif not str(_args["team"]) in credits or not str(_args["author"]) in credits:
 				_fail("the credits lack the team or a sound author: " + credits)
+			elif _args.has("built_with") and not str(_args["built_with"]) in credits:
+				_fail("the credits lack '%s': %s" % [_args["built_with"], credits])
 			elif screen.ending_text().strip_edges() == "":
 				_fail("no ending text")
 			elif _args.get("voss", "none") == "none" and screen.portrait_shown() != "":

@@ -21,7 +21,7 @@ from game.bridge import BridgeServer, GameBridge
 from game.content import (
     CHARACTERS, ENDING_SCREEN, GAME_TITLE, LOCATIONS, MISSING_PERSON_PORTRAIT, OBJECTIVE, OPENING, PORTRAITS,
 )
-from game.credits import SOUNDS, TEAM
+from game.credits import BUILT_WITH, SOUNDS, TEAM
 from game.engine import CASE_SOLVED_REPLY, process_action
 from game.save_lock import ALREADY_RUNNING, SaveLock
 from game.session import NEW_GAME_QUESTION
@@ -324,7 +324,7 @@ class GodotScreenTests(unittest.TestCase):
             bridge = self.scenario(
                 "ending", state, saved=True, **{"from": "68,8"}, title=ENDING_SCREEN["title"],
                 path_line=ENDING_SCREEN["path_b"], team=TEAM, author=SOUNDS[0]["author"],
-                portraits=Path(portraits).as_posix(), voss="voss_neutral.png",
+                built_with=BUILT_WITH, portraits=Path(portraits).as_posix(), voss="voss_neutral.png",
             )
         self.assertEqual(bridge.state.player_location, START)
         self.assertFalse(bridge.state.action_history)
@@ -336,7 +336,7 @@ class GodotScreenTests(unittest.TestCase):
             self.scenario(
                 "ending", played(*PATH_B[:-1]), saved=True, **{"from": "68,8"}, title=ENDING_SCREEN["title"],
                 path_line=ENDING_SCREEN["path_b"], team=TEAM, author=SOUNDS[0]["author"],
-                portraits=Path(portraits).as_posix(), voss="none",
+                built_with=BUILT_WITH, portraits=Path(portraits).as_posix(), voss="none",
             )
 
     # Part G2-D: expressions.

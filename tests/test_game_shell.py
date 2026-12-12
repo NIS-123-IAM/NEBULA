@@ -11,7 +11,7 @@ from game.bridge import GameBridge
 from game.content import (
     CHARACTERS, ENDING, ENDING_SCREEN, EVIDENCE, GAME_TITLE, LOCATIONS, OBJECTIVE, OPENING, STORY_BEATS,
 )
-from game.credits import MADE_WITH, SOUNDS, TEAM
+from game.credits import BUILT_WITH, MADE_WITH, SOUNDS, TEAM
 from game.engine import NEW_GAME_PROMPT, process_action
 from game.frontend import ending_view, start_text
 from game.knowledge import CLUE_IDS
@@ -121,6 +121,8 @@ class EndingTests(BridgeTestCase):
         self.assertEqual(ending["summary"][2], f"Actions taken: {accepted}")
         self.assertEqual(ending["credits"]["team"], TEAM)
         self.assertEqual(ending["credits"]["made_with"], MADE_WITH)
+        self.assertEqual(ending["credits"]["built_with"], BUILT_WITH)
+        self.assertEqual(BUILT_WITH, "Built with Llama")
 
     def test_path_a_ending_summary_counts_the_evidence(self) -> None:
         state = play(PATH_A)
