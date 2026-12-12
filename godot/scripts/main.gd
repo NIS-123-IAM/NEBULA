@@ -133,6 +133,7 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--portraits="):
 			hud.portrait_dir = arg.trim_prefix("--portraits=")
+	ending.portrait_dir = hud.portrait_dir
 
 	client = BridgeClient.new()
 	add_child(client)
@@ -335,6 +336,8 @@ func _request(kind: String, path: String, body: Dictionary, is_get: bool = false
 		return false
 	var sent := client.get_json(path) if is_get else client.post_json(path, body)
 	if sent:
+		if kind in ["talk", "say", "show"] and hud.dialogue_open:
+			hud.set_thinking(true)
 		_pending = extra.duplicate()
 		_pending["kind"] = kind
 		hud.set_busy(true)
@@ -347,6 +350,7 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 	var pending := _pending
 	_pending = {}
 	hud.set_busy(false)
+	hud.set_thinking(false)
 	title.set_busy(false)
 	ending.set_busy(false)
 	var kind: String = pending.get("kind", "")
@@ -406,6 +410,7 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 				_refuse_move(pending["target"])
 		"talk", "say", "show":
 			_apply_state(data["state"], false)
+			_show_expression(data.get("expression", null))
 			if hud.dialogue_open:
 				hud.dialogue_line(text)
 			else:
@@ -425,6 +430,15 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 			hud.show_message(text)
 	if state.get("case_solved", false) and not was_solved and state.has("ending"):
 		_show_ending()
+
+
+## The face the server says the character in the dialogue now shows.
+func _show_expression(expression) -> void:
+	if typeof(expression) != TYPE_DICTIONARY or not hud.dialogue_open:
+		return
+	var person := str(expression.get("character_id", ""))
+	if person == hud.dialogue_person:
+		hud.set_portrait(person, str(expression.get("expression", "neutral")))
 
 
 func _show_ending() -> void:
@@ -464,6 +478,7 @@ func _hide_loading() -> void:
 func _on_unreachable(message: String) -> void:
 	_pending = {}
 	hud.set_busy(false)
+	hud.set_thinking(false)
 	hud.close_dialogue()
 	loading.hide_screen()
 	_leave_title()

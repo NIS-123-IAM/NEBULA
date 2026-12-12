@@ -55,6 +55,8 @@ var _dialogue_send: Button
 var _dialogue_show: MenuButton
 var _portrait: TextureRect
 var _portrait_path := ""
+var _thinking: Label
+var _thinking_time := 0.0
 var _brightness: HSlider
 var _volume: HSlider
 var _flashing_toggle: CheckButton
@@ -129,8 +131,9 @@ func open_dialogue(person_id: String, person_name: String) -> void:
 	dialogue_person = person_id
 	_dialogue_name.text = person_name
 	_dialogue_log.clear()
-	# Always the neutral portrait for now; expressions come later.
+	# Neutral until the server's first reply says how they look.
 	set_portrait(person_id, "neutral")
+	set_thinking(false)
 	_dialogue.visible = true
 	_dialogue_input.clear()
 	_dialogue_input.grab_focus()
@@ -156,16 +159,12 @@ func dialogue_text() -> String:
 ## The portrait file for a character and expression: the exact one if it
 ## exists, else their neutral one, else "" for no portrait.
 func portrait_for(person_id: String, expression: String) -> String:
-	for file_name in ["%s_%s.png" % [person_id, expression], "%s_neutral.png" % person_id]:
-		var path := portrait_dir.path_join(file_name)
-		if ResourceLoader.exists(path) or FileAccess.file_exists(path):
-			return path
-	return ""
+	return Ui.portrait_path(portrait_dir, person_id, expression)
 
 
 func set_portrait(person_id: String, expression: String) -> void:
 	_portrait_path = portrait_for(person_id, expression)
-	_portrait.texture = _load_picture(_portrait_path) if _portrait_path != "" else null
+	_portrait.texture = Ui.load_picture(_portrait_path)
 	if _portrait.texture == null:
 		_portrait_path = ""
 	_portrait.visible = _portrait.texture != null
@@ -176,11 +175,20 @@ func portrait_shown() -> String:
 	return _portrait_path
 
 
-func _load_picture(path: String) -> Texture2D:
-	if ResourceLoader.exists(path):
-		return load(path) as Texture2D
-	var image := Image.load_from_file(ProjectSettings.globalize_path(path))
-	return ImageTexture.create_from_image(image) if image != null else null
+## "thinking…" under the conversation while the server works on a reply.
+func set_thinking(on: bool) -> void:
+	_thinking.visible = on
+	_thinking_time = 0.0
+
+
+func thinking_shown() -> bool:
+	return _thinking.visible and dialogue_open
+
+
+func _process(delta: float) -> void:
+	if _thinking.visible:
+		_thinking_time += delta
+		_thinking.text = "thinking" + ".".repeat(1 + int(_thinking_time * 3.0) % 3)
 
 
 func close_dialogue() -> void:
@@ -188,6 +196,7 @@ func close_dialogue() -> void:
 		return
 	dialogue_open = false
 	dialogue_person = ""
+	set_thinking(false)
 	_dialogue.visible = false
 	_dialogue_input.release_focus()
 	dialogue_closed.emit()
@@ -445,6 +454,12 @@ func _build_dialogue(root: Control) -> void:
 	_dialogue_log.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_dialogue_log.add_theme_font_size_override("normal_font_size", 18)
 	box.add_child(_dialogue_log)
+	_thinking = Label.new()
+	_thinking.text = "thinking…"
+	_thinking.add_theme_color_override("font_color", NOTE_COLOR)
+	_thinking.add_theme_font_size_override("font_size", 15)
+	_thinking.visible = false
+	box.add_child(_thinking)
 	var row := HBoxContainer.new()
 	box.add_child(row)
 	_dialogue_input = LineEdit.new()

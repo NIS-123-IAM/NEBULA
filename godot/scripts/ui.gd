@@ -45,6 +45,26 @@ static func label(text: String, size: int, color: Color = Color.WHITE, width: fl
 	return made
 
 
+## A portrait file: <id>_<expression>.png if it exists, else <id>_neutral.png,
+## else "" for no portrait.
+static func portrait_path(folder: String, id: String, expression: String) -> String:
+	for file_name in ["%s_%s.png" % [id, expression], "%s_neutral.png" % id]:
+		var path := folder.path_join(file_name)
+		if ResourceLoader.exists(path) or FileAccess.file_exists(path):
+			return path
+	return ""
+
+
+## An imported texture, or a PNG loaded straight from disk (test portraits).
+static func load_picture(path: String) -> Texture2D:
+	if path == "":
+		return null
+	if ResourceLoader.exists(path):
+		return load(path) as Texture2D
+	var image := Image.load_from_file(ProjectSettings.globalize_path(path))
+	return ImageTexture.create_from_image(image) if image != null else null
+
+
 static func full_rect(color: Color) -> ColorRect:
 	var rect := ColorRect.new()
 	rect.color = color
