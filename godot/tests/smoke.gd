@@ -935,6 +935,8 @@ func _buildpaths() -> void:
 	print("BUILD PROJECT=" + launcher.project_dir())
 	print("BUILD SAVE=" + launcher.default_save_path())
 	print("USER DIR=" + OS.get_user_data_dir())
+	_main.title.show_python_setting(_main.launcher.build_dir == "")
+	print("PYTHON SETTING=%s" % _main.title.python_setting_shown())
 	_pass()
 
 

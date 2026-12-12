@@ -33,6 +33,7 @@ var _brightness: HSlider
 var _volume: HSlider
 var _flashing_toggle: CheckButton
 var _python: LineEdit
+var _python_row: HBoxContainer
 var _back: Button
 
 
@@ -111,6 +112,15 @@ func focused_button() -> String:
 func set_busy(busy: bool) -> void:
 	for button in [_continue, _new_game, _settings_button, _yes, _no]:
 		button.disabled = busy
+
+
+## A build brings its own Python, so its settings have no Python path.
+func show_python_setting(shown: bool) -> void:
+	_python_row.visible = shown
+
+
+func python_setting_shown() -> bool:
+	return _python_row.visible
 
 
 func set_settings(touch: bool, brightness: float, volume: float, reduce_flashing: bool, python: String) -> void:
@@ -247,6 +257,7 @@ func _build() -> void:
 	_touch_toggle.toggled.connect(func(on: bool) -> void: touch_setting_changed.emit(on))
 	box.add_child(_touch_toggle)
 	var python_row := HBoxContainer.new()
+	_python_row = python_row
 	box.add_child(python_row)
 	var python_label := Label.new()
 	python_label.text = "Python"

@@ -446,7 +446,7 @@ class GodotScreenTests(unittest.TestCase):
         self.assertIn("SMOKE OK", output, output)
         self.assertEqual(errors_in(output), [], output)
         return {line.split("=", 1)[0]: line.split("=", 1)[1].strip()
-                for line in output.splitlines() if line.startswith(("BUILD ", "USER DIR="))}
+                for line in output.splitlines() if line.startswith(("BUILD ", "USER DIR=", "PYTHON SETTING="))}
 
     def test_a_build_uses_its_own_python_and_game_folder_first(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -459,6 +459,7 @@ class GodotScreenTests(unittest.TestCase):
             found = self.build_paths(build, f"--python={sys.executable}", f"--project={REPO}")
             self.assertEqual(Path(found["BUILD PYTHON"]), python)
             self.assertEqual(Path(found["BUILD PROJECT"]), server.parent)
+            self.assertEqual(found["PYTHON SETTING"], "false", "a build shows the Python path setting")
 
     def test_a_build_without_its_own_python_falls_back_to_the_setting(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

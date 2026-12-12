@@ -221,6 +221,7 @@ func _enter_title(data: Dictionary) -> void:
 	_title_camera.make_current()
 	title.set_settings(hud.touch_controls(), hud.settings()["brightness"], hud.settings()["volume"],
 		hud.settings()["reduce_flashing"], launcher.python_path)
+	title.show_python_setting(launcher.build_dir == "")
 	title.show_title(data)
 
 

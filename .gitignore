@@ -11,3 +11,7 @@ __pycache__/
 
 # Godot editor cache (project.godot and .uid files are committed)
 /godot/.godot/
+
+# Playtest builds: downloaded runtimes and the built zip and installer
+/build-cache/
+/dist/

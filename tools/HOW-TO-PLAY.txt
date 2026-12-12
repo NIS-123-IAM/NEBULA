@@ -1,0 +1,82 @@
+NEBULA: Lumen - playtest build B1 ({version})
+by Corelight Games. Built with Llama.
+
+A storm-night mystery in the town of Lumen. You talk to people by typing;
+a local AI on your own PC gives them their words.
+
+
+WHAT YOUR PC NEEDS
+- Windows 10 or 11, 64-bit.
+- 8 GB of RAM or more, with about 4 GB free while you play
+  (close big programs if the game says it doesn't have enough).
+- About 7 GB of free disk space: about 3 GB for the game and 2 GB for
+  its AI model, plus room to spare.
+- An internet connection the first time you start the game.
+- No graphics card needed. With an NVIDIA card the characters answer faster.
+
+
+STARTING THE GAME
+- Installer: run NEBULA-Setup.exe, then start NEBULA from the desktop
+  or the Start menu. No admin rights needed.
+- Zip: unzip NEBULA-b1-windows.zip into a normal folder (not just opened
+  inside the zip viewer), then double-click NEBULA\NEBULA.exe.
+
+Windows SmartScreen may say "Windows protected your PC", because this
+playtest build isn't signed. Click "More info", then "Run anyway".
+
+
+THE FIRST LAUNCH TAKES A WHILE
+The first time, NEBULA downloads its AI model (llama3.2:3b, about 2 GB),
+with a progress bar on the loading screen. This happens only once; the
+model is kept in %LOCALAPPDATA%\NEBULA\models. If the download stops,
+press Retry: it continues where it stopped.
+
+Later launches take a few seconds. The first thing a character says can
+take a little longer while the AI wakes up ("thinking..." shows meanwhile).
+
+The AI runs on your PC: what you type to the characters stays on it.
+If you already run Ollama with llama3.2:3b, NEBULA uses it as it is and
+leaves your own Ollama and its models alone otherwise.
+
+
+CONTROLS
+  Walk ............................ WASD or arrow keys
+  Talk to someone / use an object . E or Space when the prompt shows
+  Say something in a conversation . type, then press Enter
+  Notebook (clues and statements) . N
+  Hint ............................ H
+  Pause menu (settings, quit) ..... Esc
+Mouse and touch work too: the on-screen buttons do the same things.
+Brightness, volume, "reduce flashing" and touch controls are in Settings.
+
+
+YOUR SAVE
+The game saves after every action, in %APPDATA%\NEBULA\saves.
+Installing a newer build (zip or installer) keeps your save.
+Uninstalling asks before deleting your save and before deleting the AI model.
+
+
+IF SOMETHING GOES WRONG
+- "This PC doesn't meet the AI's needs": close other programs or free up
+  disk space, then press Retry.
+- "The AI model couldn't be downloaded": check your internet connection,
+  then press Retry.
+- "The AI couldn't start": press Retry. If it keeps happening, restart
+  your PC, or unzip or install NEBULA again. Some antivirus programs block
+  unsigned games: allow NEBULA.exe and runtime\ollama\ollama.exe.
+- "NEBULA is already running": close the other NEBULA window first.
+
+
+FEEDBACK
+We'd love to hear how it went:
+[PUT YOUR GOOGLE FORM LINK / WHATSAPP / DISCORD HERE]
+Tell us what you did, what happened, and what you expected.
+A screenshot helps a lot.
+
+
+LICENSES
+The licenses folder holds the licenses of everything shipped with the
+game: the Llama 3.2 Community License and its notice, Ollama, Python and
+Godot. Llama 3.2 is licensed under the Llama 3.2 Community License,
+Copyright (c) Meta Platforms, Inc. All Rights Reserved.
+Sounds: CC0, credited on the ending screen.
