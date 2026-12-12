@@ -187,14 +187,22 @@ def assemble(godot: Path) -> None:
 
 
 def check_build(build: Path) -> None:
-    """The bundled Python runs the game's code, from the build alone."""
+    """The bundled Python runs the game's code, from the build alone, writing nothing into it."""
     result = subprocess.run(
-        [str(build / "runtime" / "python" / "python.exe"), "-c",
+        [str(build / "runtime" / "python" / "python.exe"), "-B", "-c",
          "import server, game.ai.runtime, sys; print(sys.version.split()[0])"],
         capture_output=True, text=True, cwd=str(build))
     if result.returncode != 0 or result.stdout.strip() != PYTHON["version"]:
         raise SystemExit("The bundled Python cannot run the game:\n" + result.stdout + result.stderr)
     say(f"Bundled Python {result.stdout.strip()} runs the game")
+    caches = written_caches(build)
+    if caches:
+        raise SystemExit("Python caches were written into the build: " + ", ".join(map(str, caches[:5])))
+
+
+def written_caches(build: Path) -> list[Path]:
+    """Files no build may ship: they belong to one PC, and the uninstaller would not know them."""
+    return sorted(p for p in build.rglob("*") if p.name == "__pycache__" or p.suffix in (".pyc", ".pyo"))
 
 
 def make_zip() -> Path:

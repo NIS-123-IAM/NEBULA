@@ -181,6 +181,9 @@ func _launch() -> void:
 			failed.emit("python_missing", "", "")
 		return
 	var args := PackedStringArray([server, "--port", "0", "--exit-with-stdin"])
+	if build_dir != "":
+		# Nothing is ever written into the build folder: no Python caches beside the game.
+		args.insert(0, "-B")
 	if save_path != "":
 		args.append_array(["--save-path", save_path])
 	if build_dir != "":

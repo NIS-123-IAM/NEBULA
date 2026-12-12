@@ -40,6 +40,14 @@ class BuildScriptTests(unittest.TestCase):
         self.assertEqual(lines.count("..\\..\\app"), 1)
         self.assertIn("#import site", lines)
 
+    def test_python_caches_in_a_build_are_found(self) -> None:
+        (self.root / "app" / "game" / "__pycache__").mkdir(parents=True)
+        (self.root / "app" / "game" / "__pycache__" / "x.cpython-314.pyc").write_bytes(b"")
+        (self.root / "app" / "server.py").write_text("")
+        found = build_b1.written_caches(self.root)
+        self.assertEqual([p.name for p in found], ["__pycache__", "x.cpython-314.pyc"])
+        self.assertEqual(build_b1.written_caches(self.root / "app" / "server.py"), [])
+
     def test_a_download_with_the_wrong_checksum_is_refused(self) -> None:
         cache = self.root / "cache"
         (cache / "downloads").mkdir(parents=True)

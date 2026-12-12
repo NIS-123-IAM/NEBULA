@@ -481,7 +481,8 @@ class GodotScreenTests(unittest.TestCase):
     FAKE_BUILD_SERVER = """
 import json, pathlib, sys, time
 sys.stdout.reconfigure(encoding="utf-8")
-pathlib.Path(__file__).with_name("args.json").write_text(json.dumps(sys.argv[1:]))
+pathlib.Path(__file__).with_name("args.json").write_text(json.dumps(
+    {"argv": sys.argv[1:], "no_bytecode": sys.flags.dont_write_bytecode}))
 def line(tag, **fields):
     print(tag, json.dumps(fields), flush=True)
 line("NEBULA-PROGRESS", status="Starting the local AI…", completed=0, total=0)
@@ -500,8 +501,11 @@ line("NEBULA-ERROR", kind=%r, message=%r)
             save = Path(temp_dir) / "user" / "saves" / "game_state.json"
             self.launch("aiwait", save, f"--build-dir={build.as_posix()}", f"--python={sys.executable}",
                         f"--expect={expect}")
-            args = json.loads((server_file.parent / "args.json").read_text())
+            started = json.loads((server_file.parent / "args.json").read_text())
+            args = started["argv"]
             self.assertFalse(save.exists())
+            self.assertEqual(started["no_bytecode"], 1, "the build's Python may write caches into the build")
+            self.assertEqual(list(build.rglob("__pycache__")), [])
         self.assertIn("--require-ai", args)
         self.assertEqual(Path(args[args.index("--ollama") + 1]), build / "runtime" / "ollama" / "ollama.exe")
         self.assertEqual(Path(args[args.index("--save-path") + 1]), save)
