@@ -374,6 +374,32 @@ HINT_AFTER_INPUTS = 6
 
 # Beats are listed in path preference order: when several unlocking beats happened,
 # the ending uses the first one's path (story: Path A whenever Orin confessed).
+# Portrait expressions (story: Portraits and expressions). Python picks them;
+# the AI never does. Rules are checked in order and the first that applies wins:
+#   beat_done: the beat has happened.
+#   beat_now:  the beat happened in this reply.
+#   pressed:   in this reply the player confronted the character or showed them
+#              one of the evidence, or the player holds at least "held" of it.
+PORTRAITS = {
+    "mara_vale": {
+        "default": "neutral",
+        "rules": ({"expression": "thinking", "when": "beat_now", "beat": "mara_deduction"},),
+    },
+    "sami_reed": {
+        "default": "nervous",
+        "rules": ({"expression": "relieved", "when": "beat_done", "beat": "sami_confession"},),
+    },
+    "orin_bell": {
+        "default": "neutral",
+        "rules": (
+            {"expression": "ashamed", "when": "beat_done", "beat": "orin_confession"},
+            {"expression": "uneasy", "when": "pressed", "evidence": ORIN_EVIDENCE, "held": 2},
+        ),
+    },
+}
+# Dr. Voss is not a character the player talks to; his portrait shows on the ending screen.
+MISSING_PERSON_PORTRAIT = {"id": "voss", "expression": "neutral"}
+
 # The seven pieces of evidence (story: Clues and testimony), by knowledge label.
 EVIDENCE = (
     "square_notice",
