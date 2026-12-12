@@ -9,7 +9,7 @@ extends SceneTree
 ##
 ## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
 ## atmosphere, portraits, glance, labels, story, launcher, reuse, launchfail,
-## title, ending, notebook.
+## title, ending, notebook, expressions, opening.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -401,6 +401,76 @@ func _portraits() -> void:
 				_pass()
 
 
+## The dialogue opens with the face the state gives, before any reply.
+## Args: person, opening (the portrait file expected at once).
+func _opening() -> void:
+	match _step:
+		0:
+			if _open_dialogue_with(_args["person"]):
+				_next()
+		1:
+			if _step_time < 0.3:
+				return
+			_main.interact()
+			if not _main.hud.dialogue_open:
+				_fail("the dialogue did not open")
+			elif not _main.hud.portrait_shown().ends_with("/" + str(_args["opening"])):
+				_fail("the dialogue opened with '%s'" % _main.hud.portrait_shown())
+			else:
+				_next()
+		2:
+			# The reply agrees with the opening face.
+			if not _main.hud.portrait_shown().ends_with("/" + str(_args["opening"])):
+				_fail("after the reply the portrait is '%s'" % _main.hud.portrait_shown())
+			else:
+				_pass()
+
+
+## The portrait follows the expression in each reply, with the neutral
+## fallback; "thinking…" shows while a reply is awaited. Args: person, show
+## (a notebook entry to show them), first (the portrait file after talking),
+## after (the file after showing the entry).
+func _expressions() -> void:
+	var hud: Hud = _main.hud
+	match _step:
+		0:
+			if _open_dialogue_with(_args["person"]):
+				_next()
+		1:
+			if _step_time < 0.3:
+				return
+			_main.interact()
+			if not hud.thinking_shown():
+				_fail("no thinking indicator while waiting for the first reply")
+				return
+			_next()
+		2:
+			if hud.thinking_shown():
+				_fail("the thinking indicator stayed after the reply")
+			elif not hud.portrait_shown().ends_with("/" + str(_args["first"])):
+				_fail("after talking the portrait is '%s'" % hud.portrait_shown())
+			else:
+				var item := ""
+				for entry in _main.state["notebook"]:
+					if entry["name"] == _args["show"]:
+						item = entry["id"]
+				if item == "":
+					_fail("nothing called '%s' in the notebook" % _args["show"])
+					return
+				hud.show_in_dialogue(item)
+				if not hud.thinking_shown():
+					_fail("no thinking indicator while showing")
+					return
+				_next()
+		3:
+			if hud.thinking_shown():
+				_fail("the thinking indicator stayed after showing")
+			elif not hud.portrait_shown().ends_with("/" + str(_args["after"])):
+				_fail("after showing the portrait is '%s'" % hud.portrait_shown())
+			else:
+				_pass()
+
+
 func _glance() -> void:
 	# A fidgeting person keeps glancing toward their place's glance point.
 	var person: Node2D = _main.world.person_node(_args["person"])
@@ -743,6 +813,10 @@ func _ending() -> void:
 				_fail("the credits lack the team or a sound author: " + credits)
 			elif screen.ending_text().strip_edges() == "":
 				_fail("no ending text")
+			elif _args.get("voss", "none") == "none" and screen.portrait_shown() != "":
+				_fail("a portrait shows without a file: " + screen.portrait_shown())
+			elif _args.get("voss", "none") != "none" and not screen.portrait_shown().ends_with("/" + str(_args["voss"])):
+				_fail("the ending shows portrait '%s'" % screen.portrait_shown())
 			elif _main.player.frozen == false:
 				_fail("the player can still walk behind the ending")
 			else:

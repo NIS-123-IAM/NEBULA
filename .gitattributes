@@ -1,0 +1,4 @@
+# Godot writes these files with LF line endings. Keeping them LF in the working
+# tree stops a headless import from showing them as modified.
+project.godot text eol=lf
+*.import text eol=lf

@@ -197,6 +197,23 @@ After the ending, the game screen sums up the case, then shows the credits:
 
 **Hook for the 3D game:** the signal is never explained. Where it comes from, and who or what sent it, can become the first big job in the 3D guild.
 
+## Portraits and expressions
+
+When the player talks to someone, the game screen shows that character's portrait with one expression. Python works out the expression from the story so far; the AI never chooses one. The rules are checked in order and the first that applies wins.
+
+| Character | Portrait id | Expression | When |
+| --- | --- | --- | --- |
+| Mara Vale | `mara_vale` | thinking | In the reply where she makes her deduction (Path B). |
+| | | neutral | Otherwise. |
+| Sami Reed | `sami_reed` | relieved | After his confession. |
+| | | nervous | Before it. |
+| Orin Bell | `orin_bell` | ashamed | After his confession. |
+| | | uneasy | Before it, while the player confronts him (presses him, or shows him one of his evidence: clues 2, 3, 6 and 7), or while the player holds 2 or more of that evidence. |
+| | | neutral | Otherwise. |
+| Dr. Voss | `voss` | neutral | On the ending screen. |
+
+An expression never gives a secret away: the "after" expressions appear only once their beat has happened.
+
 ## Rules for the AI director
 
 The truth, the clues and the ending are fixed; the AI director may vary only how the player gets there.

@@ -22,6 +22,7 @@ from game.engine import InvalidClick, item_display_name, show_items
 from game.frontend import ending_view, opening_text, start_new_game, start_text, story_text
 from game.knowledge import CLUE_IDS
 from game.models import GameState
+from game.portraits import expression_for
 from game.session import NEW_GAME_WORDS, InputSession, SessionOutput
 from game.state_store import save_game
 from game.story import case_solved, open_connections, open_locations
@@ -96,9 +97,14 @@ class GameBridge:
                 for person_id, person in CHARACTERS.items()
                 if person["location"] == here
             ],
-            # Everyone standing in an open place, so a screen can show them there.
+            # Everyone standing in an open place, so a screen can show them there,
+            # with the face they show before anything is said (no reply events, so
+            # never a face that belongs to one reply, such as Mara's deduction).
             "characters": [
-                {"id": person_id, "name": person["name"], "location": person["location"]}
+                {
+                    "id": person_id, "name": person["name"], "location": person["location"],
+                    "expression": expression_for(state, person_id),
+                }
                 for person_id, person in CHARACTERS.items()
                 if person["location"] in places
             ],
@@ -164,29 +170,32 @@ class GameBridge:
             or not isinstance(via, str)
         ):
             raise BridgeError(400, "An action needs a text 'kind', an optional text 'target' and 'via'.")
+        mark = self._mark()
         try:
             output = self.session.handle_click(kind, target, via)
         except InvalidClick as exc:
             raise BridgeError(400, str(exc)) from None
-        return self._finish(output)
+        return self._finish(output, mark)
 
     def talk(self, character_id: Any, text: Any) -> dict[str, Any]:
         if not isinstance(character_id, str) or not isinstance(text, str):
             raise BridgeError(400, "Talking needs a text 'character_id' and 'text'.")
+        mark = self._mark()
         try:
             output = self.session.handle_speech(character_id, text)
         except InvalidClick as exc:
             raise BridgeError(400, str(exc)) from None
-        return self._finish(output)
+        return self._finish(output, mark)
 
     def show(self, character_id: Any, item_id: Any) -> dict[str, Any]:
         if not isinstance(character_id, str) or not isinstance(item_id, str):
             raise BridgeError(400, "Showing needs a text 'character_id' and 'item_id'.")
+        mark = self._mark()
         try:
             output = self.session.handle_show(character_id, item_id)
         except InvalidClick as exc:
             raise BridgeError(400, str(exc)) from None
-        return self._finish(output)
+        return self._finish(output, mark)
 
     def hint(self) -> dict[str, Any]:
         return self._finish(self.session.hint())
@@ -194,7 +203,8 @@ class GameBridge:
     def say(self, text: Any) -> dict[str, Any]:
         if not isinstance(text, str):
             raise BridgeError(400, "'text' must be text.")
-        return self._finish(self.session.handle(text))
+        mark = self._mark()
+        return self._finish(self.session.handle(text), mark)
 
     def ask_new_game(self) -> dict[str, Any]:
         return self._finish(self.session.handle(NEW_GAME_WORDS[0]))
@@ -206,7 +216,27 @@ class GameBridge:
             raise BridgeError(400, "The answer must be 'yes' or 'no'.")
         return self._finish(self.session.handle(answer))
 
-    def _finish(self, output: SessionOutput) -> dict[str, Any]:
+    def _mark(self) -> tuple[int, int]:
+        """How much history there is before a request, to find what it added."""
+        return len(self.state.event_history.snapshot()), len(self.state.action_history)
+
+    def _expression(self, mark: tuple[int, int]) -> dict[str, str] | None:
+        """The face of the character this request involved, if it involved one."""
+        events_before, records_before = mark
+        person = next(
+            (
+                record.target for record in reversed(self.state.action_history[records_before:])
+                if record.accepted and record.kind in ("talk", "inform", "confront")
+                and record.target in CHARACTERS
+            ),
+            None,
+        )
+        if person is None:
+            return None
+        events = self.state.event_history.snapshot()[events_before:]
+        return {"character_id": person, "expression": expression_for(self.state, person, events)}
+
+    def _finish(self, output: SessionOutput, mark: tuple[int, int] | None = None) -> dict[str, Any]:
         if output.new_game:
             state, backup = start_new_game(self.save_path)
             self.session = InputSession(state, self.session.ai_manager)
@@ -224,7 +254,11 @@ class GameBridge:
             return {"text": QUIT_TEXT, "state": self.view()}
         if output.save:
             save_game(self.state, self.save_path)
-        return {"text": output.text or "", "state": self.view()}
+        reply = {"text": output.text or "", "state": self.view()}
+        expression = self._expression(mark) if mark is not None else None
+        if expression is not None:
+            reply["expression"] = expression
+        return reply
 
 
 def _notebook_entry(item) -> dict[str, Any]:

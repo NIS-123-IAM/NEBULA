@@ -2,7 +2,9 @@
 
 from pathlib import Path
 
-from game.content import CHARACTERS, ENDING_SCREEN, EVIDENCE, GAME_TITLE, LOCATIONS, OBJECTIVE, OPENING
+from game.content import (
+    CHARACTERS, ENDING_SCREEN, EVIDENCE, GAME_TITLE, LOCATIONS, MISSING_PERSON_PORTRAIT, OBJECTIVE, OPENING,
+)
 from game.credits import credits
 from game.engine import ending_lines
 from game.models import GameState
@@ -78,4 +80,6 @@ def ending_view(state: GameState) -> dict:
         "actions": actions,
         "summary": summary,
         "credits": credits(),
+        # Dr. Voss's portrait for the ending screen: <id>_<expression>.png.
+        "portrait": dict(MISSING_PERSON_PORTRAIT),
     }

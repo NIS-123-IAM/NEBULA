@@ -12,8 +12,13 @@ signal closed
 const ROLL_DELAY := 5.0
 const ROLL_SPEED := 28.0
 
+## Where portraits are looked for; tests point this at a temporary folder.
+var portrait_dir := Hud.PORTRAIT_DIR
+
 var _root: ColorRect
 var _scroll: ScrollContainer
+var _portrait: TextureRect
+var _portrait_path := ""
 var _title: Label
 var _text: Label
 var _summary: VBoxContainer
@@ -32,6 +37,12 @@ func _ready() -> void:
 
 
 func show_ending(ending: Dictionary) -> void:
+	var portrait: Dictionary = ending.get("portrait", {})
+	_portrait_path = Ui.portrait_path(portrait_dir, str(portrait.get("id", "")), str(portrait.get("expression", "neutral"))) if not portrait.is_empty() else ""
+	_portrait.texture = Ui.load_picture(_portrait_path)
+	if _portrait.texture == null:
+		_portrait_path = ""
+	_portrait.visible = _portrait.texture != null
 	_title.text = str(ending.get("title", ""))
 	# Each line from the server is its own paragraph.
 	var lines := Array(str(ending.get("text", "")).split("\n")).filter(func(line: String) -> bool: return line.strip_edges() != "")
@@ -98,6 +109,11 @@ func _stop_roll() -> void:
 
 func is_showing() -> bool:
 	return visible
+
+
+## The portrait file shown, or "" for none.
+func portrait_shown() -> String:
+	return _portrait_path if visible else ""
 
 
 func title_text() -> String:
@@ -175,6 +191,13 @@ func _build() -> void:
 	column.add_theme_constant_override("separation", 22)
 	center.add_child(column)
 
+	_portrait = TextureRect.new()
+	_portrait.custom_minimum_size = Vector2(190, 190)
+	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_portrait.visible = false
+	column.add_child(_portrait)
 	_title = Ui.label("", 52, Ui.GOLD)
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.add_theme_constant_override("outline_size", 8)

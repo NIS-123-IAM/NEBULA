@@ -17,14 +17,18 @@ import zlib
 from pathlib import Path
 
 from game.bridge import BridgeServer, GameBridge
-from game.content import CHARACTERS, ENDING_SCREEN, GAME_TITLE, LOCATIONS, OBJECTIVE, OPENING
+from game.content import (
+    CHARACTERS, ENDING_SCREEN, GAME_TITLE, LOCATIONS, MISSING_PERSON_PORTRAIT, OBJECTIVE, OPENING, PORTRAITS,
+)
 from game.credits import SOUNDS, TEAM
 from game.engine import CASE_SOLVED_REPLY, process_action
 from game.save_lock import ALREADY_RUNNING, SaveLock
 from game.session import NEW_GAME_QUESTION
 from game.state import new_game_state
 from game.state_store import save_game
-from game.story import unlock_path
+from game.portraits import expression_for
+from game.story import beat_happened, unlock_path
+from tests.test_story_logic import PATH_A
 
 REPO = Path(__file__).resolve().parent.parent
 PROJECT = REPO / "godot"
@@ -314,14 +318,63 @@ class GodotScreenTests(unittest.TestCase):
 
     def test_winning_shows_the_ending_screen_and_play_again_starts_fresh(self) -> None:
         state = played(*PATH_B[:-1])
-        bridge = self.scenario(
-            "ending", state, saved=True, **{"from": "68,8"}, title=ENDING_SCREEN["title"],
-            path_line=ENDING_SCREEN["path_b"], team=TEAM, author=SOUNDS[0]["author"],
-        )
+        with tempfile.TemporaryDirectory() as portraits:
+            (Path(portraits) / "voss_neutral.png").write_bytes(tiny_png())
+            bridge = self.scenario(
+                "ending", state, saved=True, **{"from": "68,8"}, title=ENDING_SCREEN["title"],
+                path_line=ENDING_SCREEN["path_b"], team=TEAM, author=SOUNDS[0]["author"],
+                portraits=Path(portraits).as_posix(), voss="voss_neutral.png",
+            )
         self.assertEqual(bridge.state.player_location, START)
         self.assertFalse(bridge.state.action_history)
         backups = [name for name in self.save_files if name.startswith("game_state_")]
         self.assertEqual(len(backups), 1, self.save_files)
+
+    def test_the_ending_shows_no_portrait_without_the_file(self) -> None:
+        with tempfile.TemporaryDirectory() as portraits:
+            self.scenario(
+                "ending", played(*PATH_B[:-1]), saved=True, **{"from": "68,8"}, title=ENDING_SCREEN["title"],
+                path_line=ENDING_SCREEN["path_b"], team=TEAM, author=SOUNDS[0]["author"],
+                portraits=Path(portraits).as_posix(), voss="none",
+            )
+
+    # Part G2-D: expressions.
+
+    def test_dialogue_portrait_follows_the_servers_expression(self) -> None:
+        # Holding Orin's evidence makes him uneasy; showing him the key ring makes
+        # him confess (ashamed), and with no ashamed file the neutral one is used.
+        state = played(*PATH_A[:-2])
+        with tempfile.TemporaryDirectory() as portraits:
+            for expression in ("neutral", "uneasy"):
+                (Path(portraits) / f"orin_bell_{expression}.png").write_bytes(tiny_png())
+            bridge = self.scenario(
+                "expressions", state, person="orin_bell", show="Belled key ring",
+                first="orin_bell_uneasy.png", after="orin_bell_neutral.png", portraits=Path(portraits).as_posix(),
+            )
+        self.assertTrue(beat_happened(bridge.state, "orin_confession"))
+        self.assertEqual(expression_for(bridge.state, "orin_bell"), "ashamed")
+
+    def opening_portrait(self, state, person: str, expected: str) -> None:
+        with tempfile.TemporaryDirectory() as portraits:
+            for expression in ("neutral", expected):
+                (Path(portraits) / f"{person}_{expression}.png").write_bytes(tiny_png())
+            self.scenario("opening", state, person=person, opening=f"{person}_{expected}.png",
+                          portraits=Path(portraits).as_posix())
+
+    def test_sami_opens_nervous_without_a_neutral_flash(self) -> None:
+        self.opening_portrait(played("go to clinic"), "sami_reed", "nervous")
+
+    def test_orin_opens_uneasy_once_two_of_his_evidence_are_held(self) -> None:
+        state = played("go to clinic", "go to observatory", "investigate", "look around")
+        self.assertEqual(expression_for(state, "orin_bell"), "uneasy")
+        self.opening_portrait(state, "orin_bell", "uneasy")
+
+    def test_real_portraits_cover_every_expression(self) -> None:
+        folder = PROJECT / "assets" / "portraits"
+        for character_id, portrait in PORTRAITS.items():
+            for expression in {portrait["default"], *(rule["expression"] for rule in portrait["rules"])}:
+                self.assertTrue((folder / f"{character_id}_{expression}.png").is_file(), (character_id, expression))
+        self.assertTrue((folder / f"{MISSING_PERSON_PORTRAIT['id']}_{MISSING_PERSON_PORTRAIT['expression']}.png").is_file())
 
     # Part G3-D: the notebook.
 
