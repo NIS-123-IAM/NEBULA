@@ -10,6 +10,10 @@ extends Node
 ##    tells it to shut down; if it is still running after a moment, that one
 ##    process (by its own id) is ended.
 ##
+## In an exported build (or with --build-dir= in tests) the build folder is
+## used first: its own Python in runtime/python/, the game in app/, and a save
+## in the per-user folder (user://saves/), so updating the build keeps it.
+##
 ## Holds no game state: it only finds the server and reports what happened.
 
 signal progress(line: String)
@@ -30,6 +34,8 @@ const KEEP_LINES := 40
 var python_path := ""
 var project_path := ""
 var save_path := ""
+## The folder holding NEBULA.exe in an exported build; empty when run from the project.
+var build_dir := ""
 var probe_port := BridgeClient.DEFAULT_URL.get_slice(":", 2).to_int()
 var launching_allowed := true
 
@@ -70,10 +76,20 @@ func load_settings() -> void:
 			"python": python_path = value
 			"project": project_path = value
 			"save-path": save_path = value
+			"build-dir": build_dir = value
 			"no-launch": launching_allowed = false
+	if build_dir == "" and OS.has_feature("template"):
+		build_dir = OS.get_executable_path().get_base_dir()
 	# Headless runs are tests: they never start a server on the personal save.
 	if DisplayServer.get_name() == "headless" and save_path == "":
 		launching_allowed = false
+	if save_path == "" and build_dir != "":
+		save_path = default_save_path()
+
+
+## Where an exported build keeps its save: the per-user folder, never the build folder.
+func default_save_path() -> String:
+	return OS.get_user_data_dir().path_join("saves").path_join("game_state.json")
 
 
 func save_python_path(path: String) -> void:
@@ -84,8 +100,10 @@ func save_python_path(path: String) -> void:
 	config.save(SETTINGS_PATH)
 
 
-## The folder holding server.py: the setting, or the one above godot/.
+## The folder holding server.py: the build's app/ folder, the setting, or the one above godot/.
 func project_dir() -> String:
+	if build_dir != "" and FileAccess.file_exists(build_dir.path_join("app").path_join("server.py")):
+		return build_dir.path_join("app")
 	if project_path != "":
 		return project_path
 	return ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
@@ -157,8 +175,12 @@ func _launch() -> void:
 	progress.emit("")
 
 
-## The Python to run: the setting if given, else python (or py, or python3) on PATH.
+## The Python to run: the build's own, else the setting if given, else python
+## (or py, or python3) on PATH.
 func find_python() -> String:
+	var bundled := bundled_python()
+	if bundled != "":
+		return bundled
 	if python_path != "":
 		if "/" in python_path or "\\" in python_path:
 			return python_path if FileAccess.file_exists(python_path) else ""
@@ -169,6 +191,15 @@ func find_python() -> String:
 		if found != "":
 			return found
 	return ""
+
+
+## The Python inside the build folder, if this is a build that has one.
+func bundled_python() -> String:
+	if build_dir == "":
+		return ""
+	var exe := "python.exe" if OS.get_name() == "Windows" else "bin/python3"
+	var path := build_dir.path_join("runtime").path_join("python").path_join(exe)
+	return path if FileAccess.file_exists(path) else ""
 
 
 ## A program on PATH, without starting anything (a failed start logs an engine error).

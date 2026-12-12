@@ -436,6 +436,44 @@ class GodotScreenTests(unittest.TestCase):
                 self.launch("launchfail", save, f"--python={sys.executable}", f"--expect={ALREADY_RUNNING}")
             self.assertFalse(save.exists())
 
+    # Part B1-A: an exported build's own folders.
+
+    def build_paths(self, build: Path, *args: str) -> dict:
+        result = run_godot("--script", "res://tests/smoke.gd", "--", f"--port={free_port()}",
+                           "--scenario=buildpaths", "--no-launch", f"--build-dir={build.as_posix()}", *args)
+        output = result.stdout + result.stderr
+        self.assertIn("SMOKE OK", output, output)
+        self.assertEqual(errors_in(output), [], output)
+        return {line.split("=", 1)[0]: line.split("=", 1)[1].strip()
+                for line in output.splitlines() if line.startswith(("BUILD ", "USER DIR="))}
+
+    def test_a_build_uses_its_own_python_and_game_folder_first(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            build = Path(temp_dir) / "NEBULA"
+            python = build / "runtime" / "python" / "python.exe"
+            server = build / "app" / "server.py"
+            for path in (python, server):
+                path.parent.mkdir(parents=True)
+                path.write_text("")
+            found = self.build_paths(build, f"--python={sys.executable}", f"--project={REPO}")
+            self.assertEqual(Path(found["BUILD PYTHON"]), python)
+            self.assertEqual(Path(found["BUILD PROJECT"]), server.parent)
+
+    def test_a_build_without_its_own_python_falls_back_to_the_setting(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            found = self.build_paths(Path(temp_dir), f"--python={sys.executable}")
+            self.assertEqual(Path(found["BUILD PYTHON"]), Path(sys.executable))
+
+    def test_a_build_keeps_its_save_in_the_per_user_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            found = self.build_paths(Path(temp_dir))
+        user_dir = Path(found["USER DIR"])
+        self.assertEqual(user_dir.name, "NEBULA")
+        self.assertNotIn("app_userdata", user_dir.parts)
+        self.assertEqual(Path(found["BUILD SAVE"]), user_dir / "saves" / "game_state.json")
+        self.assertNotIn(Path(temp_dir), Path(found["BUILD SAVE"]).parents)
+        self.assertNotIn(REPO, Path(found["BUILD SAVE"]).parents)
+
     def test_screen_explains_when_the_server_is_not_running(self) -> None:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))

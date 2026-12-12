@@ -9,7 +9,7 @@ extends SceneTree
 ##
 ## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
 ## atmosphere, portraits, glance, labels, story, launcher, reuse, launchfail,
-## title, ending, notebook, expressions, opening.
+## title, ending, notebook, expressions, opening, buildpaths.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -43,6 +43,9 @@ func _physics_process(delta: float) -> bool:
 	if scenario == "launchfail":
 		_launchfail()
 		return false
+	if scenario == "buildpaths":
+		_buildpaths()
+		return true
 	if scenario == "offline":
 		if _main.hud.offline_visible():
 			if "python server.py" in _main.hud.offline_text():
@@ -889,6 +892,17 @@ func _launchfail() -> void:
 		_fail("a server is still running after the failure")
 	else:
 		_pass()
+
+
+## A build folder (--build-dir=): its own Python and app/ come first, and the
+## save goes to the per-user folder, never into the build.
+func _buildpaths() -> void:
+	var launcher: Launcher = _main.launcher
+	print("BUILD PYTHON=" + launcher.find_python())
+	print("BUILD PROJECT=" + launcher.project_dir())
+	print("BUILD SAVE=" + launcher.default_save_path())
+	print("USER DIR=" + OS.get_user_data_dir())
+	_pass()
 
 
 func _pass() -> void:
