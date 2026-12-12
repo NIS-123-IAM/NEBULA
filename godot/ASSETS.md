@@ -19,13 +19,29 @@ shapes, gradients and shaders:
 Where each piece stands, and how each character looks, is in
 `scripts/level_lumen.gd`.
 
-## Portraits (optional)
+## Portraits
 
-The dialogue box shows a portrait from `assets/portraits/` when one exists:
-`<character_id>_<expression>.png`, for example `mara_vale_neutral.png`.
-Expressions are `neutral`, `nervous`, `uneasy` and `relieved`. A missing
-expression falls back to `neutral`, then to no portrait. For now the dialogue
-always asks for `neutral`. No portraits are included yet.
+Character portraits, made with ChatGPT image generation, in `assets/portraits/`.
+The files in the repo are 512 x 512 PNGs scaled down from 1024 x 1024 originals,
+which are kept outside the repo.
+
+Names are `<portrait id>_<expression>.png`. The portrait id is the character id
+(`mara_vale`, `sami_reed`, `orin_bell`), or `voss` for Dr. Voss. Which
+expression shows is decided by Python from the story (NEBULA-story.md,
+"Portraits and expressions"); the server sends it with each reply. A missing
+expression falls back to `neutral`, then to no portrait.
+
+| File | Character | Shown when |
+| --- | --- | --- |
+| `mara_vale_neutral.png` | Mara Vale | Usually. |
+| `mara_vale_thinking.png` | Mara Vale | In the reply where she makes her deduction (Path B). |
+| `sami_reed_nervous.png` | Sami Reed | Before his confession. |
+| `sami_reed_relieved.png` | Sami Reed | After his confession. |
+| `sami_reed_neutral.png` | Sami Reed | Not used by the rules yet; the fallback. |
+| `orin_bell_neutral.png` | Orin Bell | At first. |
+| `orin_bell_uneasy.png` | Orin Bell | While confronted, or once the player holds 2 or more of his evidence (before he confesses). |
+| `orin_bell_ashamed.png` | Orin Bell | After his confession. |
+| `voss_neutral.png` | Dr. Elian Voss | On the ending screen. |
 
 ## Sounds
 

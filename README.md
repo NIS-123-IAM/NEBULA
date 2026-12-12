@@ -35,6 +35,8 @@ discover clues without selecting a predefined mission path.
 - `godot/` is the Godot 4 project for the walkable 2D screen. It is presentation only:
   it draws what the Python server sends and sends what the player does. Its storm-night
   art is drawn in code (shapes, gradients, shaders) with CC0 sounds; see `godot/ASSETS.md`.
+  Character portraits change expression as the story goes, as Python decides
+  (`game/portraits.py`, rules in NEBULA-story.md); the files are listed in `godot/ASSETS.md`.
   It has a title screen, a notebook, an ending screen with credits, and settings
   (brightness, volume, "reduce flashing", touch controls, the Python path) on the title
   screen and in the pause menu; the Story button rereads the objective and opening.
@@ -115,6 +117,27 @@ the Hilltop Observatory, and a ridge path blocked by storm debris.
 | Notebook (clues, and statements with who said them; new entries are marked) | N | Notebook button |
 | Hint | H | Hint button |
 | Pause menu (New game, settings, Quit) | Esc | Menu button |
+
+### Portraits
+
+The dialogue box shows the character's portrait, and the ending screen shows Dr. Voss.
+The portraits were made with ChatGPT image generation and live in
+`godot/assets/portraits/` as `<portrait id>_<expression>.png` (512 x 512):
+
+| File | Character | Shown when |
+| --- | --- | --- |
+| `mara_vale_neutral.png` | Mara Vale | Usually. |
+| `mara_vale_thinking.png` | Mara Vale | In the reply where she makes her deduction (Path B). |
+| `sami_reed_nervous.png` | Sami Reed | Before his confession. |
+| `sami_reed_relieved.png` | Sami Reed | After his confession. |
+| `sami_reed_neutral.png` | Sami Reed | Not used by the rules yet; the fallback. |
+| `orin_bell_neutral.png` | Orin Bell | At first. |
+| `orin_bell_uneasy.png` | Orin Bell | While confronted, or once the player holds 2 or more of his evidence (before he confesses). |
+| `orin_bell_ashamed.png` | Orin Bell | After his confession. |
+| `voss_neutral.png` | Dr. Elian Voss | On the ending screen. |
+
+Python works out the expression from the story with every reply; the AI never picks
+one. "thinking…" shows in the dialogue box while a reply is on its way.
 
 Walking into the next place asks the game to move you there; if it refuses, you stay
 put and its reply is shown. Talking opens a dialogue box: type what you say, and use
