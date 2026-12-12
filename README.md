@@ -30,11 +30,14 @@ discover clues without selecting a predefined mission path.
 - `saves/` is the default save location; the save file is generated when you play.
 - `server.py` serves the game to the Godot screen as a local JSON service; `game/bridge.py`
   holds its endpoints. `game/save_lock.py` lets only one game process use the save.
+  The Godot game starts it by itself (`godot/scripts/launcher.gd`).
+- `game/credits.py` holds the credits shown on the ending screen.
 - `godot/` is the Godot 4 project for the walkable 2D screen. It is presentation only:
   it draws what the Python server sends and sends what the player does. Its storm-night
   art is drawn in code (shapes, gradients, shaders) with CC0 sounds; see `godot/ASSETS.md`.
-  Brightness, volume, "reduce flashing" and touch controls are set in its pause menu;
-  the Story button rereads the objective and opening.
+  It has a title screen, a notebook, an ending screen with credits, and settings
+  (brightness, volume, "reduce flashing", touch controls, the Python path) on the title
+  screen and in the pause menu; the Story button rereads the objective and opening.
 
 ## Run
 
@@ -64,18 +67,43 @@ observatory.
 
 ## Play in Godot
 
-The Godot screen needs the Python server running; Python owns all game truth.
+You need Python 3 and Godot 4.8. Ollama is optional: without it, characters answer
+with their designer lines ("simple mode").
 
-1. Start Ollama (optional: without it, characters answer with their designer lines).
-2. From this folder, start the server and leave it running:
+1. Start Ollama if you have it.
+2. Open `godot/project.godot` in Godot 4.8 (Import, then select the file) and press F5.
 
-   ```sh
-   python server.py
-   ```
+That's all: the game starts the Python server itself, in the background with no
+terminal window, while it shows "Waking up Lumen…" and whether the local AI was
+found. Python owns all game truth; Godot only draws it. When you quit, the game
+stops the server it started (and only that one).
 
-   It listens only on `127.0.0.1:8765`. Use `--port N` for another port, then
-   start Godot with `-- --port=N` (for example `Godot.exe --path godot -- --port=N`).
-3. Open `godot/project.godot` in Godot 4.8 (Import, then select the file) and press Play (F5).
+Then the title screen: Continue (when there is a saved game), New Game, Settings and
+Quit, with the mouse, the keyboard (arrows and Enter) or touch. A new game opens with
+the story; Continue says where you resume. When you find Dr. Voss, the ending screen
+shows the ending, a summary of how you solved it (your path, evidence found and
+actions taken) and the credits, with Play again and Back to title.
+
+**Starting the server by hand** (for development, or to watch its output): run
+`python server.py` from this folder before pressing F5. The game finds it and uses it
+instead of starting its own. It listens only on `127.0.0.1:8765`; with `--port N`,
+start Godot with `-- --port=N` (for example `Godot.exe --path godot -- --port=N`).
+`--save-path FILE` plays from another save file (the default is `saves/game_state.json`).
+
+**Settings.** The game looks for `python` on the PATH (also `py` on Windows, `python3`
+elsewhere). To use another Python, set its full path under Settings on the title screen
+(or on the error screen, if Python isn't found). It is kept in Godot's user settings
+(`user://settings.cfg`, key `launcher/python`), as is `launcher/project` for the folder
+that holds `server.py` (by default, the folder above `godot/`).
+
+**If it doesn't start**, the game says why instead of crashing:
+
+| Message | What to do |
+| --- | --- |
+| Python wasn't found | Install Python 3 from python.org (tick "Add python.exe to PATH"), or type the path to `python.exe`, then Retry. |
+| NEBULA is already running | The terminal game (or a server) has the save open. Close it, then Retry. |
+| Your save couldn't be loaded | The save was left untouched; move or repair the file it names. |
+| The NEBULA server didn't start | Its last lines are shown; fix what they say, then Retry. |
 
 Lumen is a top-down map: Town Square, the road to the North Clinic, the hill path to
 the Hilltop Observatory, and a ridge path blocked by storm debris.
@@ -84,9 +112,9 @@ the Hilltop Observatory, and a ridge path blocked by storm debris.
 | --- | --- | --- |
 | Walk | WASD or arrow keys | On-screen joystick |
 | Talk to someone, use an object | E or Space when the prompt shows | Interact button |
-| Notebook (clues and statements) | N | Notebook button |
+| Notebook (clues, and statements with who said them; new entries are marked) | N | Notebook button |
 | Hint | H | Hint button |
-| Pause menu (New game, touch controls, Quit) | Esc | Menu button |
+| Pause menu (New game, settings, Quit) | Esc | Menu button |
 
 Walking into the next place asks the game to move you there; if it refuses, you stay
 put and its reply is shown. Talking opens a dialogue box: type what you say, and use
@@ -95,8 +123,8 @@ The touch controls appear on touch screens; turn them on from the pause menu to 
 them with the mouse. New game asks first and keeps the current save as a dated backup.
 
 The terminal game and the server share `saves/game_state.json`, and only one of them
-can run at a time. If the server isn't running, the Godot screen says so; start it
-and press Retry. The game is saved after every action.
+can run at a time. If the server stops while you play, the screen says so and Retry
+starts it again. The game is saved after every action.
 
 Run the tests with:
 
@@ -106,7 +134,8 @@ python -m unittest discover -v
 
 The Godot tests run the Godot console build headless when it is found in
 `D:/Tools/Godot` or your Downloads folder, or at the path in the `NEBULA_GODOT`
-environment variable; otherwise they are skipped.
+environment variable; otherwise they are skipped. They use temporary saves only: a
+headless run never starts a server without `--save-path`.
 
 The local model interprets free-form input into a constrained action proposal. The
 Python game engine validates the proposal and applies allowed changes; the model
