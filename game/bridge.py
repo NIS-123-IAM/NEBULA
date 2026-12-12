@@ -19,7 +19,7 @@ from typing import Any
 from game.ai.manager import AIManager
 from game.content import CHARACTERS, GAME_TITLE, LOCATIONS, MISSING_PERSON, OBJECTIVE
 from game.engine import InvalidClick, item_display_name, show_items
-from game.frontend import opening_text, start_new_game, start_text, story_text
+from game.frontend import ending_view, opening_text, start_new_game, start_text, story_text
 from game.knowledge import CLUE_IDS
 from game.models import GameState
 from game.session import NEW_GAME_WORDS, InputSession, SessionOutput
@@ -117,6 +117,7 @@ class GameBridge:
                 "name": MISSING_PERSON["name"],
                 "location": MISSING_PERSON["location"],
             }
+            view["ending"] = ending_view(state)
         return view
 
     def hello(self) -> dict[str, Any]:

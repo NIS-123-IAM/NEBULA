@@ -2,6 +2,7 @@ class_name Hud
 extends CanvasLayer
 ## Everything drawn over the world: messages, the area name, the interact
 ## prompt, the dialogue box, the notebook, the pause menu and touch controls.
+## The loading, title and ending screens are their own layers.
 ##
 ## Shows text exactly as the server sent it (plain text, never markup) and
 ## reports what the player pressed; it makes no game decisions.
@@ -64,8 +65,6 @@ var _notebook_text: RichTextLabel
 var _pause: PanelContainer
 var _confirm_row: HBoxContainer
 var _touch_toggle: CheckButton
-var _ending: PanelContainer
-var _ending_text: RichTextLabel
 var _offline: PanelContainer
 var _offline_text: Label
 var _touch: Control
@@ -204,7 +203,7 @@ func show_in_dialogue(item_id: String) -> void:
 	dialogue_showed.emit(item_id)
 
 
-# Notebook, pause, ending, offline.
+# Notebook, pause, offline.
 
 func set_notebook(objective: String, entries: Array) -> void:
 	_notebook_text.clear()
@@ -258,16 +257,6 @@ func set_confirming_new_game(confirming: bool) -> void:
 	_confirm_row.visible = confirming
 	if confirming:
 		_pause.visible = true
-
-
-func show_ending(text: String) -> void:
-	_ending_text.clear()
-	_ending_text.add_text(text.strip_edges())
-	_ending.visible = true
-
-
-func ending_open() -> bool:
-	return _ending.visible
 
 
 ## manual: the server is started by hand, so say how; otherwise Retry restarts it.
@@ -436,7 +425,6 @@ func _build() -> void:
 	_build_dialogue(root)
 	_build_notebook(root)
 	_build_pause(root)
-	_build_ending(root)
 	_build_story(root)
 	_build_offline(root)
 
@@ -592,30 +580,6 @@ func _slider(box: VBoxContainer, title: String, low: float, high: float, changed
 	slider.value_changed.connect(changed)
 	row.add_child(slider)
 	return slider
-
-
-func _build_ending(root: Control) -> void:
-	_ending = _panel(Color(0.05, 0.06, 0.1, 0.97))
-	_ending.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_ending.custom_minimum_size = Vector2(760, 480)
-	_ending.position = Vector2(-380, -240)
-	_ending.visible = false
-	root.add_child(_ending)
-	var box := VBoxContainer.new()
-	_ending.add_child(box)
-	_ending_text = RichTextLabel.new()
-	_ending_text.bbcode_enabled = false
-	_ending_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_ending_text.add_theme_font_size_override("normal_font_size", 18)
-	box.add_child(_ending_text)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 16)
-	box.add_child(row)
-	row.add_child(_button("New game", func() -> void:
-		_ending.visible = false
-		new_game_pressed.emit()))
-	row.add_child(_button("Close", func() -> void: _ending.visible = false))
 
 
 func _build_story(root: Control) -> void:

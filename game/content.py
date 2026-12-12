@@ -374,6 +374,26 @@ HINT_AFTER_INPUTS = 6
 
 # Beats are listed in path preference order: when several unlocking beats happened,
 # the ending uses the first one's path (story: Path A whenever Orin confessed).
+# The seven pieces of evidence (story: Clues and testimony), by knowledge label.
+EVIDENCE = (
+    "square_notice",
+    "clinic_log",
+    "observatory_signal",
+    "Mara Vale's statement",
+    "Orin Bell's statement",
+    "Sami Reed's confession",
+    "belled_key_ring",
+)
+
+# The ending screen's summary (story: Ending screen).
+ENDING_SCREEN = {
+    "title": "Case solved",
+    "path_a": "Path A: you caught Orin's lie, and he told you where Voss was.",
+    "path_b": "Path B: Mara's old maps led you to the relay station.",
+    "evidence": "Evidence found: {found} of {total}",
+    "actions": "Actions taken: {count}",
+}
+
 ENDING = {
     "arrival": (
         "You climb the ridge past fallen cables. Inside the relay station, Dr. Voss sits "

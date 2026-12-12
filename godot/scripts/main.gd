@@ -26,6 +26,7 @@ var labels: WorldLabels
 var launcher: Launcher
 var loading: LoadingScreen
 var title: TitleScreen
+var ending: EndingScreen
 
 ## Counters read by the headless tests.
 var moves_sent := 0
@@ -99,6 +100,18 @@ func _ready() -> void:
 	title.python_path_changed.connect(func(path: String) -> void:
 		if path != launcher.python_path:
 			launcher.save_python_path(path))
+	ending = EndingScreen.new()
+	ending.name = "Ending"
+	add_child(ending)
+	ending.play_again_pressed.connect(func() -> void: _request("play_again", "/new-game", {}))
+	ending.back_to_title_pressed.connect(func() -> void:
+		ending.hide_ending()
+		show_title())
+	ending.closed.connect(func() -> void:
+		if not title.is_showing():
+			hud.visible = true
+			labels.visible = true)
+
 	_title_camera = Camera2D.new()
 	_title_camera.name = "TitleCamera"
 	_title_camera.zoom = Vector2(2.2, 2.2)
@@ -262,7 +275,7 @@ func _refuse_move(target: String) -> void:
 
 func _blocked() -> bool:
 	return (not _pending.is_empty() or state.is_empty() or hud.dialogue_open or hud.is_paused()
-		or hud.offline_visible() or hud.notebook_open() or hud.ending_open() or hud.story_open()
+		or hud.offline_visible() or hud.notebook_open() or ending.is_showing() or hud.story_open()
 		or loading.is_showing() or title.is_showing())
 
 
@@ -318,6 +331,7 @@ func _request(kind: String, path: String, body: Dictionary, is_get: bool = false
 		_pending["kind"] = kind
 		hud.set_busy(true)
 		title.set_busy(true)
+		ending.set_busy(true)
 	return sent
 
 
@@ -326,6 +340,7 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 	_pending = {}
 	hud.set_busy(false)
 	title.set_busy(false)
+	ending.set_busy(false)
 	var kind: String = pending.get("kind", "")
 	if not ok:
 		hud.show_message(str(data.get("error", "The game refused that request.")), ERROR_COLOR)
@@ -336,6 +351,7 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 
 	var text: String = str(data.get("text", ""))
 	if data.get("new_game", false):
+		ending.hide_ending()
 		hud.set_paused(false)
 		hud.close_dialogue()
 		_apply_state(data["state"], true)
@@ -355,6 +371,15 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 			_apply_state(data["state"], true)
 			_show_opening(data)
 			_describe_place()
+			if state.has("ending"):
+				# A solved game opens on its ending screen.
+				_show_ending()
+			return
+		"play_again":
+			# Play again is the answer: start over (the old save is kept as a backup).
+			_apply_state(data["state"], false)
+			if state.get("awaiting", null) == "new_game":
+				_request("new_game_answer", "/new-game/answer", {"answer": "yes"})
 			return
 		"title_new_game":
 			_apply_state(data["state"], false)
@@ -389,9 +414,16 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 		_:
 			_apply_state(data["state"], false)
 			hud.show_message(text)
-	if state.get("case_solved", false) and not was_solved:
-		hud.close_dialogue()
-		hud.show_ending(text)
+	if state.get("case_solved", false) and not was_solved and state.has("ending"):
+		_show_ending()
+
+
+func _show_ending() -> void:
+	hud.close_dialogue()
+	hud.close_story()
+	hud.visible = false
+	labels.visible = false
+	ending.show_ending(state["ending"])
 
 
 ## The opening (or where a saved game resumes), from the server, in the centred panel.
@@ -474,7 +506,7 @@ func _show_status() -> void:
 # Keys, settings.
 
 func _unhandled_input(event: InputEvent) -> void:
-	if loading.is_showing() or title.is_showing():
+	if loading.is_showing() or title.is_showing() or ending.is_showing():
 		return
 	if hud.story_open():
 		if (event.is_action_pressed("ui_accept") or event.is_action_pressed("interact")

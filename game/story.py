@@ -51,3 +51,9 @@ def unlock_path(state: GameState, location_id: str) -> str | None:
 
 def case_solved(state: GameState) -> bool:
     return bool(_events(state, "case_solved"))
+
+
+def solved_path(state: GameState) -> str | None:
+    """The path ("A" or "B") the case was solved by, as recorded when it was."""
+    events = _events(state, "case_solved")
+    return events[0].details.get("path") if events else None

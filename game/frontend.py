@@ -2,12 +2,14 @@
 
 from pathlib import Path
 
-from game.content import CHARACTERS, GAME_TITLE, LOCATIONS, OBJECTIVE, OPENING
+from game.content import CHARACTERS, ENDING_SCREEN, EVIDENCE, GAME_TITLE, LOCATIONS, OBJECTIVE, OPENING
+from game.credits import credits
+from game.engine import ending_lines
 from game.models import GameState
 from game.session import HELP_TEXT
 from game.state import new_game_state
 from game.state_store import backup_save, save_game
-from game.story import open_locations
+from game.story import open_locations, solved_path
 
 CLARIFY_HELP = "If asked to clarify an action, answer with the missing place or person, or type 'cancel'."
 
@@ -53,3 +55,27 @@ def start_new_game(save_path: Path) -> tuple[GameState, Path | None]:
     state = new_game_state()
     save_game(state, save_path)
     return state, backup
+
+
+def ending_view(state: GameState) -> dict:
+    """What the ending screen shows once the case is solved: the ending, a summary
+    of how it went (path, evidence, actions) and the credits."""
+    path = solved_path(state)
+    known = {item.label for item in state.knowledge_items if state.player_knows(item.knowledge_id)}
+    found = sum(1 for label in EVIDENCE if label in known)
+    actions = sum(1 for record in state.action_history if record.accepted)
+    summary = []
+    if path and f"path_{path.lower()}" in ENDING_SCREEN:
+        summary.append(ENDING_SCREEN[f"path_{path.lower()}"])
+    summary.append(ENDING_SCREEN["evidence"].format(found=found, total=len(EVIDENCE)))
+    summary.append(ENDING_SCREEN["actions"].format(count=actions))
+    return {
+        "title": ENDING_SCREEN["title"],
+        "text": "\n".join(ending_lines(path)),
+        "path": path,
+        "evidence_found": found,
+        "evidence_total": len(EVIDENCE),
+        "actions": actions,
+        "summary": summary,
+        "credits": credits(),
+    }

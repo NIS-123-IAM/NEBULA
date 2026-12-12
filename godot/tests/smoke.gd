@@ -9,7 +9,7 @@ extends SceneTree
 ##
 ## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
 ## atmosphere, portraits, glance, labels, story, launcher, reuse, launchfail,
-## title.
+## title, ending.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -64,7 +64,10 @@ func _physics_process(delta: float) -> bool:
 		_step_time = 0.0
 		_main.title.press("Continue" if _main.title.continue_shown() else "New Game")
 		return false
-	if scenario != "story" and _main.hud.story_open():
+	if scenario != "ending" and _main.ending.is_showing():
+		# A solved game opens on its ending screen; other scenarios look past it.
+		_main.ending.hide_ending()
+	if scenario != "story" and not (scenario == "ending" and _step >= 3) and _main.hud.story_open():
 		# Every other scenario starts once the opening panel is read.
 		_main.hud.close_story()
 	call("_" + scenario)
@@ -625,6 +628,55 @@ func _title() -> void:
 				_fail("the player or HUD did not come back")
 			else:
 				_pass()
+
+
+# The ending screen.
+
+## Walk from tile 'from' up into the last place to win; then check the ending
+## screen (args: title, path_line, team, author) and press Play again.
+func _ending() -> void:
+	var screen: EndingScreen = _main.ending
+	match _step:
+		0:
+			_place(_tile_arg("from"))
+			_go(Vector2.UP)
+			_next()
+		1:
+			if screen.is_showing():
+				_go(Vector2.ZERO)
+				_next()
+			elif _step_time > 20.0:
+				_fail("never won: in '%s'" % _here())
+		2:
+			if _step_time < 0.3:
+				return
+			var summary := screen.summary_text()
+			var credits := screen.credits_text()
+			if screen.title_text() != str(_args["title"]):
+				_fail("the ending title reads '%s'" % screen.title_text())
+			elif not str(_args["path_line"]) in summary:
+				_fail("the summary lacks the path: " + summary)
+			elif not "7" in summary:
+				_fail("the summary lacks the evidence count: " + summary)
+			elif not str(_args["team"]) in credits or not str(_args["author"]) in credits:
+				_fail("the credits lack the team or a sound author: " + credits)
+			elif screen.ending_text().strip_edges() == "":
+				_fail("no ending text")
+			elif _main.player.frozen == false:
+				_fail("the player can still walk behind the ending")
+			else:
+				screen.press("Play again")
+				_next()
+		3:
+			if _main.hud.story_open() and not screen.is_showing():
+				if _main.state.get("case_solved", true):
+					_fail("Play again did not start a fresh game")
+				elif _main.hud.story_button_text() != "Begin":
+					_fail("Play again did not lead to the opening panel")
+				else:
+					_pass()
+			elif _step_time > 8.0:
+				_fail("Play again did nothing")
 
 
 # The launcher.

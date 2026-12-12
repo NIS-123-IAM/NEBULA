@@ -17,7 +17,8 @@ import zlib
 from pathlib import Path
 
 from game.bridge import BridgeServer, GameBridge
-from game.content import CHARACTERS, GAME_TITLE, LOCATIONS, OBJECTIVE, OPENING
+from game.content import CHARACTERS, ENDING_SCREEN, GAME_TITLE, LOCATIONS, OBJECTIVE, OPENING
+from game.credits import SOUNDS, TEAM
 from game.engine import CASE_SOLVED_REPLY, process_action
 from game.save_lock import ALREADY_RUNNING, SaveLock
 from game.session import NEW_GAME_QUESTION
@@ -306,6 +307,19 @@ class GodotScreenTests(unittest.TestCase):
                                expect=OPENING, button="Begin")
         self.assertEqual(bridge.state.player_location, START)
         self.assertEqual(len([n for n in self.save_files if n.startswith("game_state_")]), 1, self.save_files)
+
+    # Part G3-C: the ending screen.
+
+    def test_winning_shows_the_ending_screen_and_play_again_starts_fresh(self) -> None:
+        state = played(*PATH_B[:-1])
+        bridge = self.scenario(
+            "ending", state, saved=True, **{"from": "68,8"}, title=ENDING_SCREEN["title"],
+            path_line=ENDING_SCREEN["path_b"], team=TEAM, author=SOUNDS[0]["author"],
+        )
+        self.assertEqual(bridge.state.player_location, START)
+        self.assertFalse(bridge.state.action_history)
+        backups = [name for name in self.save_files if name.startswith("game_state_")]
+        self.assertEqual(len(backups), 1, self.save_files)
 
     # Part G3-A: the launcher.
 

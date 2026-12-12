@@ -31,6 +31,8 @@ always asks for `neutral`. No portraits are included yet.
 
 All CC0 1.0 (public domain); downloaded on 2026-12-11 from the pages below.
 CC0 needs no credit; we credit the authors anyway.
+The ending screen's credits come from `game/credits.py`, which a test keeps
+in step with this table.
 
 | File | Title | Author | Licence | Source | Notes |
 | --- | --- | --- | --- | --- | --- |
