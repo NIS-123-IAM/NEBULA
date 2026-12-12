@@ -1,8 +1,8 @@
 class_name Hud
 extends CanvasLayer
 ## Everything drawn over the world: messages, the area name, the interact
-## prompt, the dialogue box, the notebook, the pause menu and touch controls.
-## The loading, title and ending screens are their own layers.
+## prompt, the dialogue box, the pause menu and touch controls. The loading,
+## title, ending and notebook screens are their own layers.
 ##
 ## Shows text exactly as the server sent it (plain text, never markup) and
 ## reports what the player pressed; it makes no game decisions.
@@ -21,6 +21,7 @@ signal brightness_changed(value: float)
 signal volume_changed(value: float)
 signal reduce_flashing_changed(enabled: bool)
 signal story_pressed
+signal notebook_pressed
 signal story_closed
 
 const SHOW_HELP := "To present evidence, use Show."
@@ -60,8 +61,6 @@ var _flashing_toggle: CheckButton
 var _story: ColorRect
 var _story_text: Label
 var _story_button: Button
-var _notebook: PanelContainer
-var _notebook_text: RichTextLabel
 var _pause: PanelContainer
 var _confirm_row: HBoxContainer
 var _touch_toggle: CheckButton
@@ -203,45 +202,7 @@ func show_in_dialogue(item_id: String) -> void:
 	dialogue_showed.emit(item_id)
 
 
-# Notebook, pause, offline.
-
-func set_notebook(objective: String, entries: Array) -> void:
-	_notebook_text.clear()
-	_notebook_text.push_color(NOTE_COLOR)
-	_notebook_text.add_text(objective)
-	_notebook_text.pop()
-	_notebook_text.newline()
-	_notebook_text.newline()
-	if entries.is_empty():
-		_notebook_text.add_text("Nothing written down yet.")
-	for entry in entries:
-		_notebook_text.push_bold()
-		_notebook_text.add_text(str(entry.get("name", "")))
-		_notebook_text.pop()
-		_notebook_text.newline()
-		_notebook_text.add_text(str(entry.get("text", "")))
-		_notebook_text.newline()
-		_notebook_text.newline()
-	var popup := _dialogue_show.get_popup()
-	popup.clear()
-	_show_ids.clear()
-	for entry in entries:
-		popup.add_item(str(entry.get("name", "")))
-		_show_ids.append(str(entry.get("id", "")))
-	_dialogue_show.disabled = entries.is_empty()
-
-
-func toggle_notebook() -> void:
-	_notebook.visible = not _notebook.visible
-
-
-func notebook_open() -> bool:
-	return _notebook.visible
-
-
-func close_notebook() -> void:
-	_notebook.visible = false
-
+# Pause, offline.
 
 func set_paused(paused: bool) -> void:
 	_pause.visible = paused
@@ -383,7 +344,7 @@ func _build() -> void:
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	top_right.add_child(buttons)
-	for entry in [["Story", func() -> void: story_pressed.emit()], ["Notebook (N)", toggle_notebook], ["Hint (H)", func() -> void: hint_pressed.emit()],
+	for entry in [["Story", func() -> void: story_pressed.emit()], ["Notebook (N)", func() -> void: notebook_pressed.emit()], ["Hint (H)", func() -> void: hint_pressed.emit()],
 			["Menu (Esc)", func() -> void: set_paused(not is_paused())]]:
 		var button := _button(entry[0], entry[1])
 		button.focus_mode = Control.FOCUS_NONE
@@ -423,7 +384,6 @@ func _build() -> void:
 
 	_build_touch(root)
 	_build_dialogue(root)
-	_build_notebook(root)
 	_build_pause(root)
 	_build_story(root)
 	_build_offline(root)
@@ -504,26 +464,6 @@ func _build_dialogue(root: Control) -> void:
 	help.text = SHOW_HELP
 	help.add_theme_color_override("font_color", NOTE_COLOR)
 	box.add_child(help)
-
-
-func _build_notebook(root: Control) -> void:
-	_notebook = _panel(Color(0.12, 0.1, 0.07, 0.97))
-	_notebook.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_notebook.custom_minimum_size = Vector2(620, 460)
-	_notebook.position = Vector2(-310, -230)
-	_notebook.visible = false
-	root.add_child(_notebook)
-	var box := VBoxContainer.new()
-	_notebook.add_child(box)
-	var title := Label.new()
-	title.text = "Notebook"
-	title.add_theme_font_size_override("font_size", 24)
-	box.add_child(title)
-	_notebook_text = RichTextLabel.new()
-	_notebook_text.bbcode_enabled = false
-	_notebook_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(_notebook_text)
-	box.add_child(_button("Close (N)", close_notebook))
 
 
 func _build_pause(root: Control) -> void:

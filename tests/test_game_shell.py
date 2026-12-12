@@ -147,6 +147,48 @@ class EndingTests(BridgeTestCase):
         self.assertEqual(resumed["state"]["ending"]["path"], "B")
 
 
+class NotebookTests(BridgeTestCase):
+    def notebook(self) -> list:
+        return self.ok("GET", "/state")["state"]["notebook"]
+
+    def test_clues_and_statements_with_who_said_them(self) -> None:
+        for command in ("go to clinic", "investigate", "go to square", "talk to mara"):
+            self.say(command)
+        entries = {entry["name"]: entry for entry in self.notebook()}
+        self.assertEqual(entries["Clinic log"]["kind"], "clue")
+        self.assertIsNone(entries["Clinic log"]["source"])
+        statement = entries[f"{CHARACTERS['mara_vale']['name']}'s statement"]
+        self.assertEqual(statement["kind"], "statement")
+        self.assertEqual(statement["source"], CHARACTERS["mara_vale"]["name"])
+        for entry in entries.values():
+            self.assertEqual(set(entry), {"id", "name", "text", "kind", "source"})
+
+    def test_a_new_game_starts_with_an_empty_notebook(self) -> None:
+        self.assertEqual(self.notebook(), [])
+
+    def test_nothing_about_the_locked_place_or_secrets_before_they_are_learned(self) -> None:
+        goal = [place for place, location in LOCATIONS.items() if location.get("locked")][0]
+        words = (LOCATIONS[goal]["name"].lower(), "relay")
+        for command in PATH_A[:-2]:  # everything up to confronting Orin
+            self.say(command)
+            for entry in self.notebook():
+                text = (entry["name"] + " " + entry["text"]).lower()
+                self.assertFalse(any(word in text for word in words), entry)
+            names = {entry["name"] for entry in self.notebook()}
+            self.assertNotIn(STORY_BEATS["orin_confession"]["label"], names)
+        # Only what the player knows: every entry is known knowledge.
+        known = {item.knowledge_id for item in self.bridge.state.knowledge_items
+                 if self.bridge.state.player_knows(item.knowledge_id)}
+        self.assertTrue({entry["id"] for entry in self.notebook()} <= known)
+
+    def test_confession_appears_once_learned(self) -> None:
+        for command in PATH_A[:-1]:
+            self.say(command)
+        entry = next(e for e in self.notebook() if e["name"] == STORY_BEATS["orin_confession"]["label"])
+        self.assertEqual(entry["kind"], "statement")
+        self.assertEqual(entry["source"], CHARACTERS["orin_bell"]["name"])
+
+
 class EvidenceAndCreditTests(unittest.TestCase):
     def test_every_piece_of_evidence_is_a_label_the_game_gives(self) -> None:
         statements = {f"{person['name']}'s statement" for person in CHARACTERS.values()}

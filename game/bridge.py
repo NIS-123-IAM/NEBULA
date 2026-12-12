@@ -103,11 +103,9 @@ class GameBridge:
                 if person["location"] in places
             ],
             "clues": [{"id": label, "text": text} for label, text in clues.items()],
-            # What the player can show someone, by knowledge ID.
-            "notebook": [
-                {"id": item.knowledge_id, "name": item_display_name(item), "text": item.content}
-                for item in show_items(state)
-            ],
+            # What the player knows and can show someone, by knowledge ID: clues
+            # (facts found) and statements (what someone said, with who said it).
+            "notebook": [_notebook_entry(item) for item in show_items(state)],
             "case_solved": case_solved(state),
             "awaiting": self.session.awaiting,
             "ai_available": self.session.ai_manager is not None,
@@ -227,6 +225,17 @@ class GameBridge:
         if output.save:
             save_game(self.state, self.save_path)
         return {"text": output.text or "", "state": self.view()}
+
+
+def _notebook_entry(item) -> dict[str, Any]:
+    source = item.source_character_id
+    return {
+        "id": item.knowledge_id,
+        "name": item_display_name(item),
+        "text": item.content,
+        "kind": "statement" if item.kind == "claim" else "clue",
+        "source": CHARACTERS[source]["name"] if source in CHARACTERS else None,
+    }
 
 
 def _spots(place: str, known: dict[str, str]) -> list[dict[str, Any]]:

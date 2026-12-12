@@ -27,6 +27,7 @@ var launcher: Launcher
 var loading: LoadingScreen
 var title: TitleScreen
 var ending: EndingScreen
+var notebook: NotebookScreen
 
 ## Counters read by the headless tests.
 var moves_sent := 0
@@ -100,6 +101,13 @@ func _ready() -> void:
 	title.python_path_changed.connect(func(path: String) -> void:
 		if path != launcher.python_path:
 			launcher.save_python_path(path))
+	notebook = NotebookScreen.new()
+	notebook.name = "Notebook"
+	add_child(notebook)
+	hud.notebook_pressed.connect(func() -> void:
+		if not _blocked() or notebook.is_open():
+			notebook.toggle())
+
 	ending = EndingScreen.new()
 	ending.name = "Ending"
 	add_child(ending)
@@ -201,7 +209,7 @@ func _enter_title(data: Dictionary) -> void:
 	_title_data = data
 	hud.close_dialogue()
 	hud.close_story()
-	hud.close_notebook()
+	notebook.close()
 	hud.set_paused(false)
 	hud.visible = false
 	labels.visible = false
@@ -275,7 +283,7 @@ func _refuse_move(target: String) -> void:
 
 func _blocked() -> bool:
 	return (not _pending.is_empty() or state.is_empty() or hud.dialogue_open or hud.is_paused()
-		or hud.offline_visible() or hud.notebook_open() or ending.is_showing() or hud.story_open()
+		or hud.offline_visible() or notebook.is_open() or ending.is_showing() or hud.story_open()
 		or loading.is_showing() or title.is_showing())
 
 
@@ -351,6 +359,7 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 
 	var text: String = str(data.get("text", ""))
 	if data.get("new_game", false):
+		notebook.forget_seen()
 		ending.hide_ending()
 		hud.set_paused(false)
 		hud.close_dialogue()
@@ -478,7 +487,7 @@ func _apply_state(new_state: Dictionary, respawn: bool) -> void:
 	world.set_people(state.get("characters", []), state.get("missing_person", null))
 	world.set_spots(state.get("locations", []))
 	world.set_signs(state.get("locations", []))
-	hud.set_notebook(str(state.get("objective", "")), state.get("notebook", []))
+	notebook.set_entries(str(state.get("objective", "")), state.get("notebook", []))
 	hud.set_area(str(state["location"]["name"]))
 	var here: String = state["location"]["id"]
 	if respawn or world.area_at(player.feet()) != here:
@@ -517,8 +526,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		if hud.dialogue_open:
 			hud.close_dialogue()
-		elif hud.notebook_open():
-			hud.close_notebook()
 		else:
 			hud.set_paused(not hud.is_paused())
 		get_viewport().set_input_as_handled()
@@ -529,7 +536,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		interact()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("notebook"):
-		hud.toggle_notebook()
+		notebook.open()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("hint"):
 		ask_hint()

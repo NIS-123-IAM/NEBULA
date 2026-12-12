@@ -162,6 +162,7 @@ class GodotScreenTests(unittest.TestCase):
             unused = Path(temp_dir) / "unused" / "game_state.json"
             args = [f"--port={server.server_address[1]}", f"--scenario={name}"]
             args += [f"--save-path={unused}", f"--python={sys.executable}"] if launch else ["--no-launch"]
+            options.setdefault("notebook-file", (Path(temp_dir) / "notebook.cfg").as_posix())
             args += [f"--{key}={value}" for key, value in options.items()]
             try:
                 result = run_godot("--script", "res://tests/smoke.gd", "--", *args)
@@ -169,7 +170,8 @@ class GodotScreenTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
             self.assertFalse(unused.parent.exists(), "the launcher started a server")
-            self.save_files = sorted(p.name for p in Path(temp_dir).iterdir() if p.is_file())
+            self.save_files = sorted(p.name for p in Path(temp_dir).iterdir()
+                                     if p.is_file() and p.name.startswith("game_state"))
         output = result.stdout + result.stderr
         self.assertIn("SMOKE OK", output, output)
         self.assertEqual(result.returncode, 0, output)
@@ -320,6 +322,22 @@ class GodotScreenTests(unittest.TestCase):
         self.assertFalse(bridge.state.action_history)
         backups = [name for name in self.save_files if name.startswith("game_state_")]
         self.assertEqual(len(backups), 1, self.save_files)
+
+    # Part G3-D: the notebook.
+
+    def test_notebook_shows_sections_and_marks_new_entries(self) -> None:
+        state = played("go to clinic", "investigate", "go to square", "talk to mara")
+        mara = next(cid for cid, c in CHARACTERS.items() if c["location"] == "town_square")
+        square = LOCATIONS[START]
+        with tempfile.TemporaryDirectory() as notes:
+            seen_file = Path(notes) / "notebook.cfg"
+            bridge = self.scenario(
+                "notebook", state, clue="Clinic log", statement=f"{CHARACTERS[mara]['name']}'s statement",
+                source=CHARACTERS[mara]["name"], hidden_name=LOCATIONS[GOAL]["name"], objective=OBJECTIVE,
+                spot=square["clue_id"], spot_name="Square notice", **{"notebook-file": seen_file.as_posix()},
+            )
+            self.assertTrue(seen_file.exists())
+        self.assertEqual(bridge.state.action_history[-1].kind, "investigate")
 
     # Part G3-A: the launcher.
 

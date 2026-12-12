@@ -9,7 +9,7 @@ extends SceneTree
 ##
 ## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
 ## atmosphere, portraits, glance, labels, story, launcher, reuse, launchfail,
-## title, ending.
+## title, ending, notebook.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -626,6 +626,87 @@ func _title() -> void:
 				_fail("the panel button is " + _main.hud.story_button_text())
 			elif not _main.player.visible or not _main.hud.visible:
 				_fail("the player or HUD did not come back")
+			else:
+				_pass()
+
+
+# The notebook.
+
+func _entry(section: String, entry_name: String) -> Dictionary:
+	for row in _main.notebook.sections()[section]:
+		if row["name"] == entry_name:
+			return row
+	return {}
+
+
+## Args: clue, statement, source (who said it), hidden_name, spot (an id to
+## use for a new clue), spot_name (its notebook name), objective.
+func _notebook() -> void:
+	var book: NotebookScreen = _main.notebook
+	match _step:
+		0:
+			_key(KEY_N)
+			_next()
+		1:
+			if _step_time < 0.1:
+				return
+			if not book.is_open():
+				_fail("N did not open the notebook")
+				return
+			var clue := _entry("Clues", _args["clue"])
+			var said := _entry("Statements", _args["statement"])
+			var everything := JSON.stringify(book.sections()) + book.objective_text()
+			if clue.is_empty() or said.is_empty():
+				_fail("missing an entry: " + JSON.stringify(book.sections()))
+			elif not clue["new"] or not said["new"]:
+				_fail("first look: entries should be new")
+			elif said["source"] != str(_args["source"]):
+				_fail("the statement is not credited to " + _args["source"])
+			elif not _entry("Clues", _args["statement"]).is_empty() or not _entry("Statements", _args["clue"]).is_empty():
+				_fail("an entry is in the wrong section")
+			elif str(_args["hidden_name"]) in everything:
+				_fail("the notebook mentions a locked place")
+			elif book.objective_text() != str(_args["objective"]):
+				_fail("the objective reads: " + book.objective_text())
+			elif not _main.player.frozen:
+				_fail("the player can walk while the notebook is open")
+			else:
+				_key(KEY_N)
+				_next()
+		2:
+			if book.is_open():
+				_fail("N did not close the notebook")
+				return
+			_key(KEY_N)
+			_next()
+		3:
+			if not book.is_open() or _entry("Clues", _args["clue"]).get("new", true):
+				_fail("second look: entries already seen are still new")
+				return
+			_key(KEY_ESCAPE)
+			_next()
+		4:
+			if book.is_open() or _main.hud.is_paused():
+				_fail("Esc should close the notebook and nothing else")
+				return
+			for node in _main.world.label_targets():
+				if str(node.get_meta("id", "")) == _args["spot"]:
+					_main.player.place_at(node.position + Vector2(0, 12))
+			_next()
+		5:
+			if _step_time < 0.3:
+				return
+			_main.interact()
+			_next()
+		6:
+			if _main.client.busy or _step_time < 0.3:
+				return
+			_main.notebook.open()
+			var fresh := _entry("Clues", _args["spot_name"])
+			if fresh.is_empty() or not fresh["new"]:
+				_fail("the clue just found is not marked new: " + JSON.stringify(book.sections()))
+			elif _entry("Clues", _args["clue"]).get("new", true):
+				_fail("an old clue is marked new again")
 			else:
 				_pass()
 
