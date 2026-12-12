@@ -35,6 +35,8 @@ LOCATIONS = {
         "connections": ("clinic",),
         "clue_id": "square_notice",
         "clue_text": "A damp notice says Dr. Voss was expected at the clinic after dusk.",
+        # The object the 2D game shows for investigating here (story: Spots).
+        "clue_spot": "Notice board",
         "details": (),
     },
     "clinic": {
@@ -44,6 +46,7 @@ LOCATIONS = {
         "connections": ("town_square", "observatory"),
         "clue_id": "clinic_log",
         "clue_text": "The visitor log has a torn page covering the hour Dr. Voss arrived.",
+        "clue_spot": "Visitor log",
         "details": (),
     },
     "observatory": {
@@ -53,11 +56,14 @@ LOCATIONS = {
         "connections": ("clinic", "relay_station"),
         "clue_id": "observatory_signal",
         "clue_text": "A receiver has recorded a brief signal from beyond the town limits.",
+        "clue_spot": "Receiver",
         # Found by looking around, not by investigating.
         "details": (
             {
                 "id": "belled_key_ring",
                 "text": "A key ring with a small brass bell hangs by the door.",
+                # The object the 2D game shows for looking around here.
+                "spot": "Key ring by the door",
             },
         ),
     },

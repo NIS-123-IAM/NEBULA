@@ -1,0 +1,411 @@
+extends Node2D
+## NEBULA: the walkable Lumen screen. Presentation only: Python owns all game truth.
+##
+## The player walks freely; when their feet cross into another place, the
+## screen asks the Python server to move there and shows its answer. Talking,
+## showing evidence and using spots are sent the same way. Nothing here decides
+## what is allowed or true: the screen is redrawn from the state the server sends.
+
+const REACH := 22.0
+const RETRY_DISTANCE := 24.0
+const SETTINGS_PATH := "user://settings.cfg"
+const DEFAULT_BRIGHTNESS := 0.4
+const DEFAULT_VOLUME := 0.8
+const NOTE_COLOR := Color(0.75, 0.78, 0.85)
+const HINT_COLOR := Color(1.0, 0.88, 0.5)
+const ERROR_COLOR := Color(1.0, 0.6, 0.5)
+
+## The last state the server sent.
+var state: Dictionary = {}
+var client: BridgeClient
+var world: World
+var player: Player
+var hud: Hud
+var atmosphere: Atmosphere
+var labels: WorldLabels
+
+## Counters read by the headless tests.
+var moves_sent := 0
+var refusals := 0
+
+var _pending: Dictionary = {}
+var _last_safe := Vector2.ZERO
+var _refused_target := ""
+var _refused_at := Vector2.ZERO
+var _focus: Node2D = null
+## The objective and opening story from the server, for the Story button.
+var _story := ""
+
+
+func _ready() -> void:
+	_register_inputs()
+	world = World.new()
+	world.name = "World"
+	world.y_sort_enabled = true
+	add_child(world)
+	player = Player.new()
+	player.name = "Player"
+	world.add_child(player)
+	player.setup(LumenLevel.PLAYER_STYLE, world.bounds_pixels(), world.glow_layer)
+	atmosphere = Atmosphere.new()
+	atmosphere.name = "Atmosphere"
+	add_child(atmosphere)
+	atmosphere.setup(world.bounds_pixels(), LumenLevel.ridge_pixels())
+
+	labels = WorldLabels.new()
+	labels.name = "Labels"
+	add_child(labels)
+	hud = Hud.new()
+	hud.name = "Hud"
+	add_child(hud)
+	hud.story_pressed.connect(func() -> void:
+		if _story != "":
+			hud.show_story(_story, "Close"))
+	hud.joystick.moved.connect(func(direction: Vector2) -> void: player.joystick = direction)
+	hud.interact_pressed.connect(interact)
+	hud.hint_pressed.connect(ask_hint)
+	hud.dialogue_said.connect(_on_dialogue_said)
+	hud.dialogue_showed.connect(_on_dialogue_showed)
+	hud.new_game_pressed.connect(func() -> void: _request("new_game_ask", "/new-game", {}))
+	hud.new_game_answered.connect(func(answer: String) -> void:
+		_request("new_game_answer", "/new-game/answer", {"answer": answer}))
+	hud.quit_pressed.connect(quit_game)
+	get_tree().auto_accept_quit = false
+	hud.retry_pressed.connect(_start)
+	hud.touch_setting_changed.connect(_save_touch_setting)
+	hud.brightness_changed.connect(func(value: float) -> void:
+		atmosphere.set_brightness(value)
+		_save_setting("display", "brightness", value))
+	hud.volume_changed.connect(func(value: float) -> void:
+		Atmosphere.set_volume(value)
+		_save_setting("audio", "volume", value))
+	hud.reduce_flashing_changed.connect(func(on: bool) -> void:
+		atmosphere.reduce_flashing = on
+		_save_setting("display", "reduce_flashing", on))
+	_load_settings()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--portraits="):
+			hud.portrait_dir = arg.trim_prefix("--portraits=")
+
+	client = BridgeClient.new()
+	client.base_url = _server_url()
+	add_child(client)
+	client.replied.connect(_on_replied)
+	client.unreachable.connect(_on_unreachable)
+	_start()
+
+
+func _exit_tree() -> void:
+	Art.release()
+
+
+## Close the game: let the sounds stop first, so nothing is left playing.
+func quit_game() -> void:
+	atmosphere.silence()
+	await get_tree().create_timer(0.15).timeout
+	get_tree().quit()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		quit_game()
+
+
+func _server_url() -> String:
+	# Run with "-- --port=NNNN" to use another port, as with python server.py --port NNNN.
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--port="):
+			return "http://127.0.0.1:%d" % int(arg.trim_prefix("--port="))
+	return BridgeClient.DEFAULT_URL
+
+
+func _start() -> void:
+	hud.hide_offline()
+	hud.set_status("Connecting…")
+	_pending = {}
+	_request("intro", "/intro", {}, true)
+
+
+# Walking between places.
+
+func _physics_process(_delta: float) -> void:
+	player.frozen = _blocked()
+	if state.is_empty() or hud.offline_visible():
+		hud.set_prompt("")
+		return
+	var here: String = state["location"]["id"]
+	var at := world.area_at(player.feet())
+	if at == here:
+		_last_safe = player.global_position
+	elif at != "":
+		var retrying := at == _refused_target and player.feet().distance_to(_refused_at) < RETRY_DISTANCE
+		if _pending.is_empty() and not client.busy and not retrying:
+			_send_move(at)
+		elif _pending.get("kind", "") != "move":
+			# Not asking right now: stay on this side of the edge.
+			player.place_at(_last_safe)
+	world.update_facing(player.feet())
+	_update_focus()
+
+
+func _send_move(target: String) -> void:
+	moves_sent += 1
+	_request("move", "/action", {"kind": "move", "target": target, "via": "walk"}, false, {"target": target})
+
+
+func _refuse_move(target: String) -> void:
+	refusals += 1
+	_refused_target = target
+	player.place_at(_last_safe)
+	_refused_at = player.feet()
+
+
+func _blocked() -> bool:
+	return (not _pending.is_empty() or state.is_empty() or hud.dialogue_open or hud.is_paused()
+		or hud.offline_visible() or hud.notebook_open() or hud.ending_open() or hud.story_open())
+
+
+# Using people and spots.
+
+func _update_focus() -> void:
+	_focus = null
+	if not _blocked():
+		for node in world.interactables_near(player.feet(), REACH):
+			if node.get_meta("place", "") == state["location"]["id"]:
+				_focus = node
+				break
+	if _focus == null:
+		hud.set_prompt("")
+	elif _focus.get_meta("kind") == "person":
+		hud.set_prompt("E: Talk to " + str(_focus.get_meta("label")))
+	else:
+		hud.set_prompt("E: " + str(_focus.get_meta("label")))
+
+
+## Use whatever is in reach: talk to a person, or use a spot.
+func interact() -> void:
+	if _blocked() or _focus == null:
+		return
+	var item_id: String = _focus.get_meta("id")
+	if _focus.get_meta("kind") == "person":
+		hud.open_dialogue(item_id, str(_focus.get_meta("label")))
+		_request("talk", "/action", {"kind": "talk", "target": item_id, "via": "interact"})
+	else:
+		_request("spot", "/action", {"kind": _focus.get_meta("action"), "via": "interact"})
+
+
+func ask_hint() -> void:
+	_request("hint", "/hint", {})
+
+
+func _on_dialogue_said(text: String) -> void:
+	_request("say", "/talk", {"character_id": hud.dialogue_person, "text": text})
+
+
+func _on_dialogue_showed(item_id: String) -> void:
+	_request("show", "/show", {"character_id": hud.dialogue_person, "item_id": item_id})
+
+
+# Requests and replies.
+
+func _request(kind: String, path: String, body: Dictionary, is_get: bool = false, extra: Dictionary = {}) -> bool:
+	if client.busy:
+		return false
+	var sent := client.get_json(path) if is_get else client.post_json(path, body)
+	if sent:
+		_pending = extra.duplicate()
+		_pending["kind"] = kind
+		hud.set_busy(true)
+	return sent
+
+
+func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> void:
+	var pending := _pending
+	_pending = {}
+	hud.set_busy(false)
+	var kind: String = pending.get("kind", "")
+	if not ok:
+		hud.show_message(str(data.get("error", "The game refused that request.")), ERROR_COLOR)
+		if kind == "move":
+			_refuse_move(pending["target"])
+		_show_status()
+		return
+
+	var text: String = str(data.get("text", ""))
+	if data.get("new_game", false):
+		hud.set_paused(false)
+		hud.close_dialogue()
+		_apply_state(data["state"], true)
+		_show_opening(data)
+		_describe_place()
+		return
+
+	var was_solved: bool = state.get("case_solved", false)
+	match kind:
+		"intro":
+			_apply_state(data["state"], true)
+			_show_opening(data)
+			_describe_place()
+			return
+		"move":
+			_apply_state(data["state"], false)
+			hud.show_message(text)
+			if state["location"]["id"] == pending["target"]:
+				_refused_target = ""
+				_describe_place()
+				hud.banner(str(state["location"]["name"]))
+			else:
+				_refuse_move(pending["target"])
+		"talk", "say", "show":
+			_apply_state(data["state"], false)
+			if hud.dialogue_open:
+				hud.dialogue_line(text)
+			else:
+				hud.show_message(text)
+		"hint":
+			_apply_state(data["state"], false)
+			hud.show_message(text, HINT_COLOR)
+		"new_game_ask", "new_game_answer":
+			_apply_state(data["state"], false)
+			hud.set_confirming_new_game(state.get("awaiting", null) == "new_game")
+			if kind == "new_game_answer":
+				hud.show_message(text)
+		_:
+			_apply_state(data["state"], false)
+			hud.show_message(text)
+	if state.get("case_solved", false) and not was_solved:
+		hud.close_dialogue()
+		hud.show_ending(text)
+
+
+## The opening (or where a saved game resumes), from the server, in the centred panel.
+func _show_opening(data: Dictionary) -> void:
+	_story = str(data.get("story", ""))
+	var resumed: bool = data.get("resumed", false)
+	hud.show_story(str(data.get("opening", data.get("text", ""))), "Close" if resumed else "Begin")
+
+
+func _process(delta: float) -> void:
+	if not state.is_empty():
+		labels.update_labels(world, player.feet(), _focus, delta)
+
+
+func _on_unreachable(message: String) -> void:
+	_pending = {}
+	hud.set_busy(false)
+	hud.close_dialogue()
+	hud.show_offline(message)
+	hud.set_status("Not connected")
+
+
+func _apply_state(new_state: Dictionary, respawn: bool) -> void:
+	state = new_state
+	var open_ids: Array = []
+	for place in state.get("locations", []):
+		open_ids.append(place.get("id", ""))
+	if open_ids != world.open_areas:
+		world.rebuild(open_ids)
+	world.set_people(state.get("characters", []), state.get("missing_person", null))
+	world.set_spots(state.get("locations", []))
+	world.set_signs(state.get("locations", []))
+	hud.set_notebook(str(state.get("objective", "")), state.get("notebook", []))
+	hud.set_area(str(state["location"]["name"]))
+	var here: String = state["location"]["id"]
+	if respawn or world.area_at(player.feet()) != here:
+		# Python says where the player is; the exact spot in it is only drawn.
+		player.place_at(world.spawn_point(here))
+		_last_safe = player.global_position
+	_show_status()
+
+
+func _describe_place() -> void:
+	for place in state.get("locations", []):
+		if place.get("current", false):
+			hud.show_message(str(place.get("description", "")), NOTE_COLOR)
+
+
+func _show_status() -> void:
+	if state.is_empty():
+		return
+	var status := "Case solved" if state.get("case_solved", false) else ""
+	if not state.get("ai_available", false):
+		status += (" · " if status != "" else "") + "local AI off"
+	hud.set_status(status)
+
+
+# Keys, settings.
+
+func _unhandled_input(event: InputEvent) -> void:
+	if hud.story_open():
+		if (event.is_action_pressed("ui_accept") or event.is_action_pressed("interact")
+				or event.is_action_pressed("pause")):
+			hud.close_story()
+			get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("pause"):
+		if hud.dialogue_open:
+			hud.close_dialogue()
+		elif hud.notebook_open():
+			hud.close_notebook()
+		else:
+			hud.set_paused(not hud.is_paused())
+		get_viewport().set_input_as_handled()
+		return
+	if hud.dialogue_open or hud.is_paused() or hud.offline_visible():
+		return
+	if event.is_action_pressed("interact"):
+		interact()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("notebook"):
+		hud.toggle_notebook()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("hint"):
+		ask_hint()
+		get_viewport().set_input_as_handled()
+
+
+func _register_inputs() -> void:
+	_add_action("move_left", [KEY_A, KEY_LEFT])
+	_add_action("move_right", [KEY_D, KEY_RIGHT])
+	_add_action("move_up", [KEY_W, KEY_UP])
+	_add_action("move_down", [KEY_S, KEY_DOWN])
+	_add_action("interact", [KEY_E, KEY_SPACE])
+	_add_action("pause", [KEY_ESCAPE])
+	_add_action("notebook", [KEY_N])
+	_add_action("hint", [KEY_H])
+
+
+func _add_action(action: String, keys: Array) -> void:
+	if InputMap.has_action(action):
+		return
+	InputMap.add_action(action)
+	for key in keys:
+		var event := InputEventKey.new()
+		event.physical_keycode = key
+		InputMap.action_add_event(action, event)
+
+
+func _load_settings() -> void:
+	var config := ConfigFile.new()
+	var found := config.load(SETTINGS_PATH) == OK
+	var touch: bool = config.get_value("controls", "touch", false) if found else DisplayServer.is_touchscreen_available()
+	var brightness := float(config.get_value("display", "brightness", DEFAULT_BRIGHTNESS))
+	var volume := float(config.get_value("audio", "volume", DEFAULT_VOLUME))
+	var reduce_flashing := bool(config.get_value("display", "reduce_flashing", false))
+	hud.set_touch_controls(touch)
+	hud.set_settings(brightness, volume, reduce_flashing)
+	atmosphere.set_brightness(brightness)
+	atmosphere.reduce_flashing = reduce_flashing
+	Atmosphere.set_volume(volume)
+
+
+func _save_touch_setting(enabled: bool) -> void:
+	hud.set_touch_controls(enabled)
+	_save_setting("controls", "touch", enabled)
+
+
+func _save_setting(section: String, key: String, value: Variant) -> void:
+	var config := ConfigFile.new()
+	config.load(SETTINGS_PATH)
+	config.set_value(section, key, value)
+	config.save(SETTINGS_PATH)

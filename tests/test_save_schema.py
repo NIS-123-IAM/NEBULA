@@ -138,7 +138,11 @@ class UnreadableSaveTests(unittest.TestCase):
             self.assertIn("missing required field(s): character_memories", output.getvalue())
             self.assertIn("It has not been changed", output.getvalue())
             self.assertEqual(path.read_bytes(), raw)
-            self.assertEqual([p.name for p in Path(temp_dir).iterdir()], ["game_state.json"])
+            # Only the save and the process lock file (which holds no game data) are there.
+            self.assertEqual(
+                sorted(p.name for p in Path(temp_dir).iterdir()),
+                ["game_state.json", "game_state.json.lock"],
+            )
 
 
 if __name__ == "__main__":

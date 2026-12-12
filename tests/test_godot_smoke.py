@@ -1,0 +1,223 @@
+"""Godot G1 Parts B, D and F: the walkable Godot screen, headless, against real test servers.
+
+Runs the Godot console build when it can be found: set NEBULA_GODOT to its
+path, or keep it in D:/Tools/Godot or the Downloads folder. Otherwise skipped.
+"""
+
+import glob
+import os
+import socket
+import struct
+import subprocess
+import tempfile
+import threading
+import unittest
+import zlib
+from pathlib import Path
+
+from game.bridge import BridgeServer, GameBridge
+from game.content import CHARACTERS, LOCATIONS, OBJECTIVE, OPENING
+from game.engine import CASE_SOLVED_REPLY, process_action
+from game.state import new_game_state
+from game.state_store import save_game
+from game.story import unlock_path
+
+PROJECT = Path(__file__).resolve().parent.parent / "godot"
+_PATTERNS = (
+    "D:/Tools/Godot/**/Godot_v4*_console.exe",
+    str(Path.home() / "Downloads" / "**" / "Godot_v4*_console.exe"),
+)
+START = new_game_state().player_location
+GOAL = next(place for place, location in LOCATIONS.items() if location.get("locked"))
+SIGNAL_AT_SQUARE = ("go to clinic", "go to observatory", "investigate", "go to clinic", "go to square")
+PATH_B = (*SIGNAL_AT_SQUARE, "tell mara about the signal", "go to clinic", "go to observatory", f"go to {LOCATIONS[GOAL]['name']}")
+
+
+def find_godot() -> str | None:
+    configured = os.environ.get("NEBULA_GODOT")
+    if configured:
+        return configured if Path(configured).is_file() else None
+    for pattern in _PATTERNS:
+        found = sorted(glob.glob(pattern, recursive=True))
+        if found:
+            return found[-1]
+    return None
+
+
+GODOT = find_godot()
+
+
+def run_godot(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [GODOT, "--headless", "--path", str(PROJECT), *args],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+    )
+
+
+def errors_in(output: str) -> list[str]:
+    return [line for line in output.splitlines() if "ERROR" in line or "Parse Error" in line]
+
+
+def tiny_png() -> bytes:
+    """A valid 2x2 grey PNG, for portrait tests."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\x00" + b"\x80\x80\x80" * 2 for _ in range(2))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def played(*commands: str):
+    state = new_game_state()
+    for command in commands:
+        process_action(command, state)
+    return state
+
+
+@unittest.skipIf(GODOT is None, "Godot console build not found; set NEBULA_GODOT to run")
+class GodotScreenTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        # Registers the scripts' class names and imports the art into the
+        # (git-ignored) .godot cache.
+        result = run_godot("--import", timeout=300)
+        cls.import_output = result.stdout + result.stderr
+
+    def scenario(self, name: str, state=None, resumed: bool = False, **options: str) -> GameBridge:
+        """Run one smoke.gd scenario against a real server; return its bridge."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            bridge = GameBridge(state or new_game_state(), Path(temp_dir) / "game_state.json", resumed=resumed)
+            server = BridgeServer("127.0.0.1", 0, bridge)
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+            thread.start()
+            args = [f"--port={server.server_address[1]}", f"--scenario={name}"]
+            args += [f"--{key}={value}" for key, value in options.items()]
+            try:
+                result = run_godot("--script", "res://tests/smoke.gd", "--", *args)
+            finally:
+                server.shutdown()
+                server.server_close()
+        output = result.stdout + result.stderr
+        self.assertIn("SMOKE OK", output, output)
+        self.assertEqual(result.returncode, 0, output)
+        self.assertEqual(errors_in(output), [], output)
+        return bridge
+
+    def test_project_imports_and_loads_without_errors(self) -> None:
+        self.assertEqual(errors_in(self.import_output), [], self.import_output)
+        result = run_godot("--quit-after", "30")
+        self.assertEqual(errors_in(result.stdout + result.stderr), [], result.stdout + result.stderr)
+
+    def test_player_spawns_where_python_says(self) -> None:
+        self.scenario("load")
+        self.scenario("load", played("go to clinic", "go to observatory"))
+
+    def test_walking_into_the_next_place_sends_a_move(self) -> None:
+        bridge = self.scenario("walk", **{"from": "20,18", "to": "clinic", "to_name": "North Clinic"})
+        record = bridge.state.action_history[-1]
+        self.assertEqual((record.kind, record.target, record.accepted), ("move", "clinic", True))
+        self.assertEqual(record.raw_text, "[walk] go to North Clinic")
+        self.assertEqual(bridge.state.player_location, "clinic")
+
+    def test_a_refused_move_keeps_the_player_in_place(self) -> None:
+        # After the win every move is refused by the engine.
+        bridge = self.scenario("refused", played(*PATH_B), **{"from": "68,-3", "reply": "Case solved"})
+        moves = [r for r in bridge.state.action_history if r.raw_text.startswith("[walk] ")]
+        self.assertEqual(len(moves), 1)
+        self.assertFalse(moves[0].accepted)
+        self.assertEqual(moves[0].response, CASE_SOLVED_REPLY)
+        self.assertEqual(bridge.state.player_location, GOAL)
+
+    def test_debris_blocks_the_ridge_until_it_opens(self) -> None:
+        state = played("go to clinic", "go to observatory")
+        before = len(state.action_history)
+        bridge = self.scenario("ridge", state, **{"from": "68,8", "blocked_at": "68,5"})
+        self.assertEqual(len(bridge.state.action_history), before)
+
+    def test_showing_evidence_clears_the_debris(self) -> None:
+        mara = next(cid for cid, c in CHARACTERS.items() if c["location"] == "town_square")
+        bridge = self.scenario(
+            "unlock", played(*SIGNAL_AT_SQUARE),
+            person=mara, show="Observatory signal", hidden_id=GOAL, hidden_name=LOCATIONS[GOAL]["name"],
+        )
+        self.assertEqual(unlock_path(bridge.state, GOAL), "B")
+        self.assertEqual(bridge.state.action_history[-1].kind, "inform")
+
+    def test_talking_opens_the_dialogue_and_typed_lines_get_replies(self) -> None:
+        mara = next(cid for cid, c in CHARACTERS.items() if c["location"] == "town_square")
+        bridge = self.scenario("dialogue", person=mara)
+        records = bridge.state.action_history
+        self.assertEqual([r.kind for r in records], ["talk", "talk"])
+        self.assertEqual(records[-1].raw_text, "Have you seen Dr. Voss?")
+
+    def test_new_game_from_the_menu(self) -> None:
+        start = new_game_state().player_location
+        with tempfile.TemporaryDirectory() as temp_dir:
+            save = Path(temp_dir) / "game_state.json"
+            state = played("go to clinic", "go to observatory")
+            bridge = GameBridge(state, save)
+            save_game(state, save)
+            server = BridgeServer("127.0.0.1", 0, bridge)
+            threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+            try:
+                result = run_godot("--script", "res://tests/smoke.gd", "--",
+                                   f"--port={server.server_address[1]}", "--scenario=newgame", f"--start={start}")
+            finally:
+                server.shutdown()
+                server.server_close()
+            backups = [p.name for p in Path(temp_dir).iterdir() if p.name.startswith("game_state_")]
+        output = result.stdout + result.stderr
+        self.assertIn("SMOKE OK", output, output)
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(bridge.state.player_location, start)
+
+    def test_storm_night_scene_has_lights_rain_and_fog(self) -> None:
+        mara = next(cid for cid, c in CHARACTERS.items() if c["location"] == "town_square")
+        self.scenario("atmosphere", person=mara)
+
+    def test_dialogue_shows_a_portrait_with_neutral_fallback(self) -> None:
+        mara = next(cid for cid, c in CHARACTERS.items() if c["location"] == "town_square")
+        other = next(cid for cid in CHARACTERS if cid != mara)
+        with tempfile.TemporaryDirectory() as portraits:
+            for expression in ("neutral", "nervous"):
+                (Path(portraits) / f"{mara}_{expression}.png").write_bytes(tiny_png())
+            bridge = self.scenario("portraits", person=mara, without=other, portraits=Path(portraits).as_posix())
+        self.assertEqual([r.kind for r in bridge.state.action_history], ["talk"])
+
+    def test_a_fidgeting_person_glances_at_their_place(self) -> None:
+        state = played("go to clinic")
+        here = [cid for cid, c in CHARACTERS.items() if c["location"] == "clinic"]
+        self.scenario("glance", state, person=here[0])
+
+    def test_spot_labels_fade_with_distance_and_show_done(self) -> None:
+        mara = next(cid for cid, c in CHARACTERS.items() if c["location"] == "town_square")
+        start = LOCATIONS[START]
+        bridge = self.scenario(
+            "labels", person=mara, spot=start["clue_id"], spot_name=start["clue_spot"],
+            hidden_id=GOAL, hidden_name=LOCATIONS[GOAL]["name"],
+        )
+        record = bridge.state.action_history[-1]
+        self.assertEqual(record.kind, "investigate")
+        self.assertTrue(record.raw_text.startswith("[interact] "), record.raw_text)
+        known = [item.label for item in bridge.state.knowledge_items if bridge.state.player_knows(item.knowledge_id)]
+        self.assertIn(start["clue_id"], known)
+
+    def test_opening_panel_blocks_movement_and_reopens(self) -> None:
+        story = f"{OBJECTIVE}\n{OPENING}"
+        self.scenario("story", expect=OPENING, button="Begin", story=OBJECTIVE)
+        resume = f"You resume your search in {LOCATIONS[START]['name']}."
+        self.scenario("story", resumed=True, expect=resume, button="Close", story=OPENING)
+        self.assertIn(OPENING, story)
+
+    def test_screen_explains_when_the_server_is_not_running(self) -> None:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            free_port = probe.getsockname()[1]
+        result = run_godot("--script", "res://tests/smoke.gd", "--", f"--port={free_port}", "--scenario=offline")
+        output = result.stdout + result.stderr
+        self.assertIn("SMOKE OK", output, output)
+        self.assertEqual(result.returncode, 0, output)
+
+
+if __name__ == "__main__":
+    unittest.main()

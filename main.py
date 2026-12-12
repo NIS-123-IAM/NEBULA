@@ -5,19 +5,18 @@ from pathlib import Path
 from game.ai.manager import AIManager
 from game.ai.model_manager import ModelConfig, ModelManagementError, OllamaModelManager
 from game.ai.ollama_provider import OllamaProvider
-from game.content import CHARACTERS, LOCATIONS, OBJECTIVE, OPENING
-from game.session import HELP_TEXT, InputSession
+from game.frontend import help_text, locations_line, start_new_game, start_text
+from game.save_lock import SaveLock, SaveLockError
+from game.session import InputSession
 from game.state import new_game_state
-from game.story import open_locations
-from game.state_store import backup_save, load_game, save_game
+from game.state_store import load_game, save_game
 
 SAVE_PATH = Path(__file__).parent / "saves" / "game_state.json"
 AI_CONFIG_PATH = Path(__file__).parent / "config" / "ai.json"
 
 
 def show_help() -> None:
-    print(HELP_TEXT)
-    print("If asked to clarify an action, answer with the missing place or person, or type 'cancel'.")
+    print(help_text())
 
 
 def _show_model_progress(event: dict) -> None:
@@ -51,32 +50,24 @@ def setup_ai() -> AIManager | None:
         return None
 
 
-def locations_line(state) -> str:
-    """The startup list of places: open ones only, so a locked place stays unnamed."""
-    return "Locations: " + ", ".join(LOCATIONS[place]["name"] for place in open_locations(state))
-
-
-def start_new_game(save_path: Path):
-    """Keep the current save as a dated backup (never deleted or overwritten), then start fresh."""
-    backup = backup_save(save_path)
-    state = new_game_state()
-    save_game(state, save_path)
-    return state, backup
-
-
 def show_start(state, resumed: bool) -> None:
-    print("\nNEBULA: Lumen\n")
-    print(OBJECTIVE)
-    if resumed:
-        print(f"You resume your search in {LOCATIONS[state.player_location]['name']}.")
-    else:
-        print(OPENING)
-    print(locations_line(state))
-    print("Characters:", ", ".join(person["name"] for person in CHARACTERS.values()))
-    show_help()
+    print(start_text(state, resumed))
 
 
 def main() -> None:
+    # One game process per save: the terminal and the bridge server can't both write it.
+    try:
+        lock = SaveLock(SAVE_PATH).acquire()
+    except SaveLockError as exc:
+        print(exc)
+        raise SystemExit(1)
+    try:
+        _play()
+    finally:
+        lock.release()
+
+
+def _play() -> None:
     resumed = SAVE_PATH.exists()
     if resumed:
         try:

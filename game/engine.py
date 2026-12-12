@@ -1862,6 +1862,155 @@ def process_action(
         _TYPED_TEXT.reset(token)
 
 
+# Actions a game screen may send from a click instead of typed text.
+CLICK_KINDS = ("move", "look", "investigate", "talk")
+
+
+class InvalidClick(ValueError):
+    """A click names an unknown action, or a place or person the player can't name."""
+
+
+def check_click(kind: str, target: str | None, state: GameState, via: str = "click") -> None:
+    """Reject a malformed click before anything is recorded.
+
+    Only shape is checked here: an unknown kind or ID, or a locked place, which
+    is refused as unknown so its existence is never confirmed. Whether the action
+    is possible (a route, a person being here) is decided by validate_action.
+    """
+    if kind not in CLICK_KINDS:
+        raise InvalidClick(f"Unknown action {kind!r}.")
+    if via not in CLICK_SOURCES:
+        raise InvalidClick(f"Unknown action source {via!r}.")
+    if kind == "move":
+        if not isinstance(target, str) or target not in open_locations(state):
+            raise InvalidClick("Unknown location.")
+    elif kind == "talk":
+        if not isinstance(target, str) or target not in CHARACTERS:
+            raise InvalidClick("Unknown character.")
+    elif target is not None:
+        raise InvalidClick(f"The {kind} action takes no target.")
+
+
+def click_wording(kind: str, target: str | None) -> str:
+    """The plain command a click stands for, built from content names only."""
+    if kind == "move":
+        return f"go to {LOCATIONS[target]['name']}"
+    if kind == "talk":
+        return f"talk to {CHARACTERS[target]['name']}"
+    return "look around" if kind == "look" else "investigate"
+
+
+CLICK_PREFIX = "[click] "
+# How a screen action was made: clicked, walked into (crossing into the next
+# place), or used with the interact key. Recorded so the history stays honest.
+CLICK_SOURCES = ("click", "walk", "interact")
+
+
+def process_click(
+    kind: str,
+    target: str | None,
+    state: GameState,
+    ai_manager: AIManager | None = None,
+    via: str = "click",
+) -> ActionRecord:
+    """Apply a screen action through the same validation and commit path as typed commands.
+
+    The history records the action itself ("[walk] go to North Clinic") as raw
+    input, never words the player didn't type; the command it stands for is kept
+    as interpreted_text. Raises InvalidClick, with nothing recorded, for a bad action.
+    """
+    check_click(kind, target, state, via)
+    wording = click_wording(kind, target)
+    return _apply_structured(f"[{via}] {wording}", Action(wording, kind, target), state, ai_manager)
+
+
+def _apply_structured(
+    typed: str, action: Action, state: GameState, ai_manager: AIManager | None
+) -> ActionRecord:
+    """Apply a screen's structured action on the engine's validated path.
+
+    ``typed`` is what the history keeps as raw input; the action's wording, when
+    different, is kept as interpreted_text. A solved case refuses everything.
+    """
+    token = _TYPED_TEXT.set(typed)
+    try:
+        if case_solved(state):
+            return _record_interpretation(
+                action.raw_text,
+                Action(action.raw_text, "unknown"),
+                Validation(False, "The case is solved."),
+                CASE_SOLVED_REPLY,
+                state,
+            )
+        return _apply_interpretation(action.raw_text, action, state, ai_manager)
+    finally:
+        _TYPED_TEXT.reset(token)
+
+
+def check_speech(character_id: str, text: str) -> None:
+    if not isinstance(character_id, str) or character_id not in CHARACTERS:
+        raise InvalidClick("Unknown character.")
+    if not isinstance(text, str) or not text.strip():
+        raise InvalidClick("Say something first.")
+
+
+def process_speech(
+    character_id: str, text: str, state: GameState, ai_manager: AIManager | None = None
+) -> ActionRecord:
+    """A line typed to one character in a dialogue box.
+
+    The same path as "Sami, what did you hear?": a conversation with that person,
+    validated as a talk (they must be here), its tone read from the words, and any
+    AI line checked before it is shown. The history keeps the line exactly as typed.
+    Raises InvalidClick, with nothing recorded, for an unknown person or empty text.
+    """
+    check_speech(character_id, text)
+    text = text.strip()
+    return _apply_structured(text, Action(text, "talk", character_id), state, ai_manager)
+
+
+def show_items(state: GameState) -> list:
+    """What the player could show someone: shareable knowledge, one entry per name."""
+    items = {}
+    for item in _known_shareable_items(state):
+        items.setdefault(item.label or item.knowledge_id, item)
+    return list(items.values())
+
+
+def item_display_name(item) -> str:
+    """How a notebook entry is named: "the clinic log" becomes "Clinic log"."""
+    name = _item_name(item) if item.label else "Information"
+    return name[0].upper() + name[1:]
+
+
+def check_show(character_id: str, item_id: str, state: GameState):
+    if not isinstance(character_id, str) or character_id not in CHARACTERS:
+        raise InvalidClick("Unknown character.")
+    item = None
+    if isinstance(item_id, str):
+        item = next((i for i in show_items(state) if i.knowledge_id == item_id), None)
+    if item is None:
+        raise InvalidClick("Unknown notebook entry.")
+    return item
+
+
+def process_show(
+    character_id: str, item_id: str, state: GameState, ai_manager: AIManager | None = None
+) -> ActionRecord:
+    """Show a notebook entry to a character: the same inform action as typed
+    "tell Mara about the signal", with the same validation, reactions and beats.
+
+    The history records the click ("[click] show the signal to Mara Vale").
+    Raises InvalidClick, with nothing recorded, for an unknown person or an entry
+    the player doesn't know.
+    """
+    item = check_show(character_id, item_id, state)
+    wording = f"tell {CHARACTERS[character_id]['name']} about {_item_reference(item)}"
+    typed = f"{CLICK_PREFIX}show {_item_reference(item)} to {CHARACTERS[character_id]['name']}"
+    action = Action(wording, "inform", character_id, item.knowledge_id)
+    return _apply_structured(typed, action, state, ai_manager)
+
+
 def _process_action(
     raw_text: str,
     state: GameState,

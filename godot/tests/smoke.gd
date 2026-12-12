@@ -1,0 +1,543 @@
+extends SceneTree
+## Headless scenarios for the walkable screen, run by tests/test_godot_smoke.py:
+##
+##   godot --headless --path godot --script res://tests/smoke.gd -- --port=NNNN --scenario=NAME [...]
+##
+## Each scenario drives the real main scene against a real test server and
+## prints SMOKE OK, or SMOKE FAIL with a reason. Story words the checks need
+## (a hidden place, an item to show) are passed in by the Python test.
+##
+## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
+## atmosphere, portraits, glance, labels, story.
+
+const TIMEOUT_SECONDS := 40.0
+
+var _main: Node
+var _args := {}
+var _elapsed := 0.0
+var _step := 0
+var _step_time := 0.0
+var _mark := 0
+var _text_mark := 0
+var _mark_position := Vector2.ZERO
+
+
+func _initialize() -> void:
+	for arg in OS.get_cmdline_user_args():
+		var parts: PackedStringArray = arg.trim_prefix("--").split("=", true, 1)
+		_args[parts[0]] = parts[1] if parts.size() > 1 else "true"
+	_main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(_main)
+
+
+func _physics_process(delta: float) -> bool:
+	_elapsed += delta
+	_step_time += delta
+	if _elapsed > TIMEOUT_SECONDS:
+		_fail("timed out in step %d" % _step)
+		return true
+	if _main.client.busy:
+		return false
+	var scenario: String = _args.get("scenario", "load")
+	if scenario == "offline":
+		if _main.hud.offline_visible():
+			if "python server.py" in _main.hud.offline_text():
+				_pass()
+			else:
+				_fail("the offline message lacks the start command")
+		return false
+	if _main.hud.offline_visible():
+		_fail("server unreachable: " + _main.hud.offline_text())
+		return true
+	if _main.state.is_empty():
+		return false
+	if scenario != "story" and _main.hud.story_open():
+		# Every other scenario starts once the opening panel is read.
+		_main.hud.close_story()
+	call("_" + scenario)
+	return false
+
+
+func _next() -> void:
+	_step += 1
+	_step_time = 0.0
+
+
+func _here() -> String:
+	return _main.state["location"]["id"]
+
+
+func _player_area() -> String:
+	return _main.world.area_at(_main.player.feet())
+
+
+func _go(direction: Vector2) -> void:
+	_main.player.scripted_direction = direction
+
+
+func _place(tile: Vector2i) -> void:
+	_main.player.place_at(LumenLevel.to_world(tile))
+
+
+func _tile_arg(name: String) -> Vector2i:
+	var parts: PackedStringArray = str(_args[name]).split(",")
+	return Vector2i(int(parts[0]), int(parts[1]))
+
+
+func _max_map_z() -> int:
+	var highest := -1000
+	for layer in _main.get_tree().get_nodes_in_group("map_layer"):
+		highest = maxi(highest, layer.z_index)
+	return highest
+
+
+# Scenarios.
+
+func _load() -> void:
+	if _main.player.z_index <= _max_map_z():
+		_fail("the player would be drawn under the map")
+	elif _player_area() != _here():
+		_fail("player spawned in '%s', server says '%s'" % [_player_area(), _here()])
+	elif not _main.world.has_area(_here()):
+		_fail("the current place is not drawn")
+	else:
+		_pass()
+
+
+func _walk_scenario_start() -> void:
+	_place(_tile_arg("from"))
+	_mark = _main.moves_sent
+	_go(Vector2.RIGHT if _args.get("direction", "right") == "right" else Vector2.DOWN)
+	_next()
+
+
+func _walk() -> void:
+	match _step:
+		0:
+			_walk_scenario_start()
+		1:
+			if _here() == _args["to"]:
+				_go(Vector2.ZERO)
+				_next()
+			elif _step_time > 12.0:
+				_fail("never reached " + _args["to"])
+		2:
+			if _step_time < 0.3:
+				return
+			if _player_area() != _args["to"]:
+				_fail("player is in '%s' after the move" % _player_area())
+			elif _main.moves_sent - _mark != 1 or _main.refusals != 0:
+				_fail("expected one accepted move, sent %d, refused %d" % [_main.moves_sent - _mark, _main.refusals])
+			elif not _args["to_name"] in _main.hud.message_text():
+				_fail("the message area lacks the travel reply")
+			else:
+				_pass()
+
+
+func _refused() -> void:
+	match _step:
+		0:
+			_place(_tile_arg("from"))
+			_go(Vector2.DOWN)
+			_next()
+		1:
+			if _main.refusals > 0:
+				_next()
+			elif _step_time > 12.0:
+				_fail("no move was refused")
+		2:
+			# Keep pushing: the player must stay put and not resend the move.
+			if _step_time < 1.5:
+				return
+			_go(Vector2.ZERO)
+			if _main.moves_sent != 1:
+				_fail("the refused move was sent %d times" % _main.moves_sent)
+			elif _player_area() != _here():
+				_fail("player left '%s' for '%s'" % [_here(), _player_area()])
+			elif not _args["reply"] in _main.hud.message_text():
+				_fail("the refusal was not shown")
+			else:
+				_pass()
+
+
+func _ridge() -> void:
+	match _step:
+		0:
+			if not _main.world.debris_present():
+				_fail("no debris before the unlock")
+				return
+			_place(_tile_arg("from"))
+			_go(Vector2.UP)
+			_next()
+		1:
+			if _step_time < 3.0:
+				return
+			_go(Vector2.ZERO)
+			if _main.moves_sent != 0:
+				_fail("a move was sent through the debris")
+			elif _player_area() != _here():
+				_fail("player got past the debris into '%s'" % _player_area())
+			elif _main.player.feet().y < _tile_arg("blocked_at").y * LumenLevel.TILE:
+				# The first tile past the debris edge starts here; the feet must not cross it.
+				_fail("player walked through the debris")
+			else:
+				_pass()
+
+
+func _open_dialogue_with(person_id: String) -> bool:
+	var person: Node2D = _main.world.person_node(person_id)
+	if person == null:
+		_fail("no one with ID " + person_id)
+		return false
+	_main.player.place_at(person.position + Vector2(-14, 4))
+	return true
+
+
+func _visible_texts() -> String:
+	var texts: Array = [_main.hud.message_text(), _main.hud.dialogue_text()]
+	_collect_texts(root, texts)
+	return "\n".join(texts)
+
+
+func _collect_texts(node: Node, texts: Array) -> void:
+	if node is Label or node is Button or node is WorldLabel:
+		texts.append(node.text)
+	for key in ["label"]:
+		if node.has_meta(key):
+			texts.append(str(node.get_meta(key)))
+	for child in node.get_children():
+		_collect_texts(child, texts)
+
+
+func _unlock() -> void:
+	match _step:
+		0:
+			if not _main.world.debris_present():
+				_fail("no debris before the unlock")
+			elif _main.world.has_area(_args["hidden_id"]):
+				_fail("the hidden place is drawn before the unlock")
+			elif _args["hidden_name"] in _visible_texts():
+				_fail("the hidden place is named before the unlock")
+			elif _open_dialogue_with(_args["person"]):
+				_next()
+		1:
+			if _step_time < 0.3:
+				return
+			_main.interact()
+			_next()
+		2:
+			if not _main.hud.dialogue_open:
+				_fail("the dialogue did not open")
+				return
+			var item := ""
+			for entry in _main.state["notebook"]:
+				if entry["name"] == _args["show"]:
+					item = entry["id"]
+			if item == "":
+				_fail("nothing called '%s' in the notebook" % _args["show"])
+				return
+			_main.hud.show_in_dialogue(item)
+			_next()
+		3:
+			if _main.world.debris_present():
+				_fail("the debris is still there after the unlock")
+			elif not _main.world.has_area(_args["hidden_id"]):
+				_fail("the opened place is not drawn")
+			elif not _args["hidden_name"] in _visible_texts():
+				_fail("the opened place is not named anywhere")
+			elif _main.labels.label("sign:" + _args["hidden_id"]) == null:
+				# Labels are made on the next frame.
+				if _step_time > 1.0:
+					_fail("the opened place has no sign")
+			else:
+				_pass()
+
+
+func _dialogue() -> void:
+	match _step:
+		0:
+			if _open_dialogue_with(_args["person"]):
+				_next()
+		1:
+			if _step_time < 0.3:
+				return
+			if _main.hud.dialogue_open:
+				_fail("dialogue open before interacting")
+				return
+			_main.interact()
+			_next()
+		2:
+			if not _main.hud.dialogue_open:
+				_fail("interacting did not open the dialogue")
+			elif _main.hud.dialogue_text().strip_edges() == "":
+				_fail("the dialogue shows no reply")
+			else:
+				_text_mark = _main.hud.dialogue_text().length()
+				_main.hud.say_in_dialogue("Have you seen Dr. Voss?")
+				_next()
+		3:
+			var text: String = _main.hud.dialogue_text()
+			if not "You: Have you seen Dr. Voss?" in text:
+				_fail("the typed line is not shown")
+			elif text.length() <= _text_mark + len("You: Have you seen Dr. Voss?") + 2:
+				_fail("no reply to the typed line")
+			else:
+				_pass()
+
+
+func _newgame() -> void:
+	match _step:
+		0:
+			_main.hud.new_game_pressed.emit()
+			_next()
+		1:
+			if not _main.hud.is_paused() or _main.state.get("awaiting", null) != "new_game":
+				_fail("the new game question did not appear")
+				return
+			_main.hud.new_game_answered.emit("yes")
+			_next()
+		2:
+			if _here() != _args["start"]:
+				_fail("the new game starts in '%s'" % _here())
+			elif _player_area() != _args["start"]:
+				_fail("the player was not moved to the start")
+			elif _main.hud.is_paused():
+				_fail("the menu is still open")
+			elif not "kept as" in _main.hud.story_text():
+				_fail("the backup is not mentioned")
+			else:
+				_pass()
+
+
+func _atmosphere() -> void:
+	match _step:
+		0:
+			var storm: Atmosphere = _main.atmosphere
+			if _main.get_tree().get_nodes_in_group("map_layer").is_empty():
+				_fail("no map layers")
+			elif storm.darkness == null or storm.darkness.color.get_luminance() > 0.6:
+				_fail("the world is not dark")
+			elif _main.world.light_count() < 10:
+				_fail("only %d lights in the world" % _main.world.light_count())
+			elif _main.player.lantern == null or not _main.player.lantern.shadow_enabled:
+				_fail("the player has no lantern casting shadows")
+			elif not storm.rain.emitting or not storm.splashes.emitting:
+				_fail("no rain")
+			elif storm.fog == null or not storm.fog.is_inside_tree():
+				_fail("no fog")
+			elif not storm.sounds_ready():
+				_fail("the storm sounds are not loaded")
+			elif _main.world.person_node(_args["person"]).get_node_or_null("Figure") == null:
+				_fail("people are not drawn as figures")
+			else:
+				_next()
+		1:
+			var storm: Atmosphere = _main.atmosphere
+			storm.set_brightness(0.0)
+			var darkest: float = storm.darkness.color.get_luminance()
+			storm.set_brightness(1.0)
+			if storm.darkness.color.get_luminance() <= darkest:
+				_fail("brightness does not change the darkness")
+				return
+			storm.reduce_flashing = false
+			storm.strike()
+			var sharp := [storm.last_flash_peak, storm.last_pulse_count]
+			storm.reduce_flashing = true
+			storm.strike()
+			if storm.last_flash_peak >= sharp[0] or storm.last_pulse_count != 1 or sharp[1] < 2:
+				_fail("reduce flashing does not soften lightning: %s then %s" % [sharp, [storm.last_flash_peak, storm.last_pulse_count]])
+			else:
+				_next()
+		2:
+			# Let the rain, fog, lights and animations run for a moment.
+			if _step_time > 1.0:
+				_pass()
+
+
+func _portraits() -> void:
+	match _step:
+		0:
+			var hud: Hud = _main.hud
+			var person: String = _args["person"]
+			var cases := [
+				[person, "nervous", person + "_nervous.png"],
+				[person, "relieved", person + "_neutral.png"],
+				[_args["without"], "neutral", ""],
+			]
+			for case in cases:
+				var found: String = hud.portrait_for(case[0], case[1])
+				if (case[2] == "" and found != "") or (case[2] != "" and not found.ends_with("/" + case[2])):
+					_fail("portrait for %s %s is '%s'" % [case[0], case[1], found])
+					return
+			if _open_dialogue_with(person):
+				_next()
+		1:
+			if _step_time < 0.3:
+				return
+			_main.interact()
+			_next()
+		2:
+			if not _main.hud.dialogue_open:
+				_fail("the dialogue did not open")
+			elif not _main.hud.portrait_shown().ends_with("/%s_neutral.png" % _args["person"]):
+				_fail("the dialogue shows portrait '%s'" % _main.hud.portrait_shown())
+			else:
+				_pass()
+
+
+func _glance() -> void:
+	# A fidgeting person keeps glancing toward their place's glance point.
+	var person: Node2D = _main.world.person_node(_args["person"])
+	if person == null:
+		_fail("no one with ID " + _args["person"])
+		return
+	var figure: Figure = person.get_node("Figure")
+	if figure.glancing():
+		var toward: Vector2 = figure.glance_target - person.position
+		if figure.facing.dot(toward) > 0.0:
+			_pass()
+		else:
+			_fail("glanced %s, away from %s" % [figure.facing, toward])
+	elif _step_time > 12.0:
+		_fail("never glanced")
+
+
+func _labels() -> void:
+	var key: String = "spot:" + _args["spot"]
+	match _step:
+		0:
+			# Before the unlock: nothing for the locked place, a sign for each open one.
+			# (Labels are made on the first drawn frame after the state arrives.)
+			if _main.labels.entries().is_empty():
+				return
+			for entry in _main.labels.entries():
+				if entry["place"] == _args["hidden_id"] or entry["text"] == _args["hidden_name"]:
+					_fail("a label for the locked place: %s" % entry)
+					return
+			var signs: Array = _main.labels.entries().filter(func(e): return e["kind"] == "sign")
+			if signs.size() != _main.state["locations"].size():
+				_fail("%d signs for %d open places" % [signs.size(), _main.state["locations"].size()])
+			elif _main.labels.label(key) == null:
+				_fail("no label for " + key)
+			elif _main.labels.label("person:" + _args["person"]) == null:
+				_fail("no label for " + _args["person"])
+			else:
+				_place(LumenLevel.SPOTS[_args["spot"]]["tile"] + Vector2i(6, 6))
+				_next()
+		1:
+			if _step_time < 1.0:
+				return
+			var tag: WorldLabel = _main.labels.label(key)
+			if tag.alpha > 0.01 or tag.visible:
+				_fail("the label shows while far away (%.2f)" % tag.alpha)
+				return
+			var spot: Node2D = null
+			for node in _main.world.label_targets():
+				if node.get_meta("id", "") == _args["spot"]:
+					spot = node
+			_main.player.place_at(spot.position + Vector2(0, 12))
+			_next()
+		2:
+			if _step_time < 1.0:
+				return
+			var tag: WorldLabel = _main.labels.label(key)
+			if tag.alpha < 0.99 or not tag.visible:
+				_fail("the label is not shown up close (%.2f)" % tag.alpha)
+			elif not tag.highlight:
+				_fail("the label in reach is not highlighted")
+			elif tag.done or tag.text != _args["spot_name"]:
+				_fail("the label is '%s', done %s" % [tag.text, tag.done])
+			else:
+				_main.interact()
+				_next()
+		3:
+			if _step_time < 0.5:
+				return
+			var tag: WorldLabel = _main.labels.label(key)
+			if not tag.done:
+				_fail("the used spot is not shown as done")
+			else:
+				_place(LumenLevel.SPOTS[_args["spot"]]["tile"] + Vector2i(6, 6))
+				_next()
+		4:
+			if _step_time < 1.0:
+				return
+			var tag: WorldLabel = _main.labels.label(key)
+			if tag.alpha > 0.01:
+				_fail("the label stays after walking away (%.2f)" % tag.alpha)
+			else:
+				_pass()
+
+
+func _story() -> void:
+	var hud: Hud = _main.hud
+	match _step:
+		0:
+			if not hud.story_open():
+				_fail("no story panel at the start")
+			elif not _args["expect"] in hud.story_text():
+				_fail("the panel says '%s'" % hud.story_text())
+			elif hud.story_button_text() != _args["button"]:
+				_fail("the button says '%s'" % hud.story_button_text())
+			else:
+				_mark_position = _main.player.global_position
+				_go(Vector2.RIGHT)
+				_next()
+		1:
+			if _step_time < 0.6:
+				return
+			if _main.player.global_position.distance_to(_mark_position) > 0.5:
+				_fail("the player moved while the story was open")
+				return
+			_go(Vector2.ZERO)
+			hud.press_story_button()
+			if hud.story_open():
+				_fail("the button did not close the story")
+				return
+			hud.story_pressed.emit()
+			_next()
+		2:
+			if not hud.story_open():
+				_fail("the Story button did not reopen it")
+			elif not _args["story"] in hud.story_text():
+				_fail("the reopened panel says '%s'" % hud.story_text())
+			else:
+				_key(KEY_E)
+				_next()
+		3:
+			if _step_time < 0.2:
+				return
+			if hud.story_open():
+				_fail("E did not close the story")
+				return
+			hud.story_pressed.emit()
+			_key(KEY_ESCAPE)
+			_next()
+		4:
+			if _step_time < 0.2:
+				return
+			if hud.story_open():
+				_fail("Esc did not close the story")
+			elif hud.is_paused():
+				_fail("Esc closing the story also opened the menu")
+			else:
+				_pass()
+
+
+func _key(code: Key) -> void:
+	for pressed in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = code
+		event.keycode = code
+		event.pressed = pressed
+		Input.parse_input_event(event)
+
+
+func _pass() -> void:
+	print("SMOKE OK")
+	quit(0)
+
+
+func _fail(message: String) -> void:
+	printerr("SMOKE FAIL: " + message)
+	quit(1)

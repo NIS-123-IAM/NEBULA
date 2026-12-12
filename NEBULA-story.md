@@ -99,6 +99,19 @@ Lumen has three open locations in a line, plus the Old Relay Station, which open
 
 The route is Town Square, North Clinic, Hilltop Observatory, then the Old Relay Station. Until the station is unlocked, trying to go there gets: "You don't know of any way out of town in that direction."
 
+### Spots
+
+In the 2D game, the player interacts with an object instead of typing "investigate" or "look around". Each spot does exactly what the typed command does in its location.
+
+| Location | Spot | Does |
+| --- | --- | --- |
+| Town Square | Notice board | Investigate (clue 1) |
+| North Clinic | Visitor log | Investigate (clue 2) |
+| Hilltop Observatory | Receiver | Investigate (clue 3) |
+| Hilltop Observatory | Key ring by the door | Look around (clue 7) |
+
+The Old Relay Station has no spots.
+
 ## Clues and testimony
 
 Seven pieces of evidence lead to the truth. The first three already exist in the game; the rest are new.
