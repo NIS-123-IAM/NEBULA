@@ -13,14 +13,20 @@ extends Node
 ## In an exported build (or with --build-dir= in tests) the build folder is
 ## used first: its own Python in runtime/python/, the game in app/, and a save
 ## in the per-user folder (user://saves/), so updating the build keeps it.
+## A build always starts its own server, which must have the local AI ready
+## (--require-ai, with the build's runtime/ollama/): NEBULA-PROGRESS lines
+## report the model download while it waits.
 ##
 ## Holds no game state: it only finds the server and reports what happened.
 
 signal progress(line: String)
 signal launched(url: String, ai: bool, owned: bool)
-## kind: python_missing, server_missing, save_locked, save_unreadable, exited,
-## timeout, no_server (launching is off and nothing answered), or one the
-## server reported. message is the server's own text when it sent one.
+## The server's own words for what it is doing, and bytes done of total (0 when unknown).
+signal download(status: String, completed: int, total: int)
+## kind: python_missing, server_missing, build_incomplete (a build lacks its
+## own files), save_locked, save_unreadable, exited, timeout, no_server
+## (launching is off and nothing answered), or one the server reported, such
+## as ai_start, ai_download or ai_resources. message is the server's own text.
 signal failed(kind: String, message: String, details: String)
 
 const SETTINGS_PATH := "user://settings.cfg"
@@ -28,6 +34,9 @@ const PROBE_TIMEOUT := 2.0
 ## A server that prints nothing for this long while starting is given up on.
 ## Any output (the model check prints progress) resets the wait.
 const QUIET_TIMEOUT := 120.0
+## Once the server reports AI progress, a long quiet spell is still normal
+## (starting Ollama, checking a 2 GB download).
+const AI_QUIET_TIMEOUT := 600.0
 const STOP_WAIT := 3.0
 const KEEP_LINES := 40
 
@@ -37,6 +46,8 @@ var save_path := ""
 ## The folder holding NEBULA.exe in an exported build; empty when run from the project.
 var build_dir := ""
 var probe_port := BridgeClient.DEFAULT_URL.get_slice(":", 2).to_int()
+## A build looks for a running server only on a port given on the command line.
+var port_given := false
 var launching_allowed := true
 
 ## Set while a process started here is alive.
@@ -50,6 +61,7 @@ var _stderr: FileAccess
 var _partial := {"stdio": PackedByteArray(), "stderr": PackedByteArray()}
 var _waiting_for_ready := false
 var _quiet_for := 0.0
+var _ai_progress := false
 var _probe: HTTPRequest
 var _probe_url := ""
 
@@ -72,7 +84,9 @@ func load_settings() -> void:
 		var parts := arg.trim_prefix("--").split("=", true, 1)
 		var value := parts[1] if parts.size() > 1 else ""
 		match parts[0]:
-			"port": probe_port = value.to_int()
+			"port":
+				probe_port = value.to_int()
+				port_given = true
 			"python": python_path = value
 			"project": project_path = value
 			"save-path": save_path = value
@@ -102,7 +116,8 @@ func save_python_path(path: String) -> void:
 
 ## The folder holding server.py: the build's app/ folder, the setting, or the one above godot/.
 func project_dir() -> String:
-	if build_dir != "" and FileAccess.file_exists(build_dir.path_join("app").path_join("server.py")):
+	if build_dir != "":
+		# Never a folder outside the build: a build missing app/ says so instead.
 		return build_dir.path_join("app")
 	if project_path != "":
 		return project_path
@@ -117,6 +132,9 @@ func owns_server() -> bool:
 func start() -> void:
 	if owns_server() and owned_url != "":
 		_probe_at(owned_url)
+	elif build_dir != "" and not port_given:
+		# A build never borrows a server started by hand: it has its own save and AI.
+		_after_probe(false, false)
 	else:
 		_probe_at("http://127.0.0.1:%d" % probe_port)
 
@@ -153,15 +171,20 @@ func _launch() -> void:
 	lines.clear()
 	var server := project_dir().path_join("server.py")
 	if not FileAccess.file_exists(server):
-		failed.emit("server_missing", "", server)
+		failed.emit("build_incomplete" if build_dir != "" else "server_missing", "", server)
 		return
 	var python := find_python()
 	if python == "":
-		failed.emit("python_missing", "", "")
+		if build_dir != "":
+			failed.emit("build_incomplete", "", build_dir.path_join("runtime").path_join("python"))
+		else:
+			failed.emit("python_missing", "", "")
 		return
 	var args := PackedStringArray([server, "--port", "0", "--exit-with-stdin"])
 	if save_path != "":
 		args.append_array(["--save-path", save_path])
+	if build_dir != "":
+		args.append_array(["--require-ai", "--ollama", bundled_ollama()])
 	var info := OS.execute_with_pipe(python, args, false)
 	if info.is_empty():
 		failed.emit("python_missing", "", "")
@@ -172,6 +195,7 @@ func _launch() -> void:
 	_partial = {"stdio": PackedByteArray(), "stderr": PackedByteArray()}
 	_waiting_for_ready = true
 	_quiet_for = 0.0
+	_ai_progress = false
 	progress.emit("")
 
 
@@ -200,6 +224,12 @@ func bundled_python() -> String:
 	var exe := "python.exe" if OS.get_name() == "Windows" else "bin/python3"
 	var path := build_dir.path_join("runtime").path_join("python").path_join(exe)
 	return path if FileAccess.file_exists(path) else ""
+
+
+## The build's own Ollama (it may be missing: the server then explains that).
+func bundled_ollama() -> String:
+	var exe := "ollama.exe" if OS.get_name() == "Windows" else "ollama"
+	return build_dir.path_join("runtime").path_join("ollama").path_join(exe)
 
 
 ## A program on PATH, without starting anything (a failed start logs an engine error).
@@ -231,7 +261,7 @@ func _process(delta: float) -> void:
 	if OS.is_process_running(pid):
 		if _waiting_for_ready:
 			_quiet_for = 0.0 if got_out or got_err else _quiet_for + delta
-			if _quiet_for > QUIET_TIMEOUT:
+			if _quiet_for > (AI_QUIET_TIMEOUT if _ai_progress else QUIET_TIMEOUT):
 				_waiting_for_ready = false
 				_fail_after_exit("timeout", "", "\n".join(lines))
 		return
@@ -282,6 +312,12 @@ func _take_line(line: String) -> void:
 	redraws = redraws.filter(func(part: String) -> bool: return part != "")
 	line = str(redraws.back()) if not redraws.is_empty() else ""
 	if line == "":
+		return
+	if line.begins_with("NEBULA-PROGRESS "):
+		var update: Variant = JSON.parse_string(line.substr(line.find(" ") + 1))
+		if _waiting_for_ready and typeof(update) == TYPE_DICTIONARY:
+			_ai_progress = true
+			download.emit(str(update.get("status", "")), int(update.get("completed", 0)), int(update.get("total", 0)))
 		return
 	if line.begins_with("NEBULA-READY ") or line.begins_with("NEBULA-ERROR "):
 		if not _waiting_for_ready:

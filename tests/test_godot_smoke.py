@@ -5,6 +5,7 @@ path, or keep it in D:/Tools/Godot or the Downloads folder. Otherwise skipped.
 """
 
 import glob
+import json
 import os
 import socket
 import struct
@@ -473,6 +474,54 @@ class GodotScreenTests(unittest.TestCase):
         self.assertEqual(Path(found["BUILD SAVE"]), user_dir / "saves" / "game_state.json")
         self.assertNotIn(Path(temp_dir), Path(found["BUILD SAVE"]).parents)
         self.assertNotIn(REPO, Path(found["BUILD SAVE"]).parents)
+
+    # Part B1-C: a build waits for its required AI.
+
+    FAKE_BUILD_SERVER = """
+import json, pathlib, sys, time
+sys.stdout.reconfigure(encoding="utf-8")
+pathlib.Path(__file__).with_name("args.json").write_text(json.dumps(sys.argv[1:]))
+def line(tag, **fields):
+    print(tag, json.dumps(fields), flush=True)
+line("NEBULA-PROGRESS", status="Starting the local AI…", completed=0, total=0)
+line("NEBULA-PROGRESS", status="Downloading the AI model (first launch only)…",
+     completed=500000000, total=2000000000)
+time.sleep(3)
+line("NEBULA-ERROR", kind=%r, message=%r)
+"""
+
+    def ai_wait(self, kind: str, message: str, expect: str) -> list:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            build = Path(temp_dir) / "NEBULA"
+            server_file = build / "app" / "server.py"
+            server_file.parent.mkdir(parents=True)
+            server_file.write_text(self.FAKE_BUILD_SERVER % (kind, message), encoding="utf-8")
+            save = Path(temp_dir) / "user" / "saves" / "game_state.json"
+            self.launch("aiwait", save, f"--build-dir={build.as_posix()}", f"--python={sys.executable}",
+                        f"--expect={expect}")
+            args = json.loads((server_file.parent / "args.json").read_text())
+            self.assertFalse(save.exists())
+        self.assertIn("--require-ai", args)
+        self.assertEqual(Path(args[args.index("--ollama") + 1]), build / "runtime" / "ollama" / "ollama.exe")
+        self.assertEqual(Path(args[args.index("--save-path") + 1]), save)
+        return args
+
+    def test_a_build_shows_the_model_download_then_a_failed_download(self) -> None:
+        self.ai_wait("ai_download", "The AI model (llama3.2:3b) could not be downloaded: offline",
+                     "The AI model couldn't be downloaded")
+
+    def test_a_build_explains_when_its_ai_cannot_start(self) -> None:
+        self.ai_wait("ai_start", "The local AI (Ollama) did not answer in time.", "The AI couldn't start")
+
+    def test_a_build_explains_when_the_pc_lacks_ram_or_disk(self) -> None:
+        self.ai_wait("ai_resources", "This model requires at least 8 GB RAM; detected 4 GB.",
+                     "This PC doesn't meet the AI's needs")
+
+    def test_a_build_missing_its_files_says_to_unzip_again(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            save = Path(temp_dir) / "game_state.json"
+            self.launch("launchfail", save, f"--build-dir={Path(temp_dir).as_posix()}",
+                        "--expect=Some of NEBULA's files are missing")
 
     def test_screen_explains_when_the_server_is_not_running(self) -> None:
         with socket.socket() as probe:

@@ -152,6 +152,7 @@ func _ready() -> void:
 	launcher.name = "Launcher"
 	add_child(launcher)
 	launcher.progress.connect(loading.set_progress)
+	launcher.download.connect(loading.set_download)
 	launcher.launched.connect(_on_launched)
 	launcher.failed.connect(_on_launch_failed)
 	boot()
@@ -245,7 +246,7 @@ func _on_launch_failed(kind: String, message: String, details: String) -> void:
 		hud.set_status("Not connected")
 		return
 	hud.set_status("Not connected")
-	loading.show_failure(kind, message, details, launcher.python_path)
+	loading.show_failure(kind, message, details, launcher.python_path, launcher.build_dir != "")
 
 
 # Walking between places.
