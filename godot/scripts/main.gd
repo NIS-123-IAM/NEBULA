@@ -22,6 +22,7 @@ var world: World
 var player: Player
 var hud: Hud
 var atmosphere: Atmosphere
+var labels: WorldLabels
 
 ## Counters read by the headless tests.
 var moves_sent := 0
@@ -32,6 +33,8 @@ var _last_safe := Vector2.ZERO
 var _refused_target := ""
 var _refused_at := Vector2.ZERO
 var _focus: Node2D = null
+## The objective and opening story from the server, for the Story button.
+var _story := ""
 
 
 func _ready() -> void:
@@ -49,9 +52,15 @@ func _ready() -> void:
 	add_child(atmosphere)
 	atmosphere.setup(world.bounds_pixels(), LumenLevel.ridge_pixels())
 
+	labels = WorldLabels.new()
+	labels.name = "Labels"
+	add_child(labels)
 	hud = Hud.new()
 	hud.name = "Hud"
 	add_child(hud)
+	hud.story_pressed.connect(func() -> void:
+		if _story != "":
+			hud.show_story(_story, "Close"))
 	hud.joystick.moved.connect(func(direction: Vector2) -> void: player.joystick = direction)
 	hud.interact_pressed.connect(interact)
 	hud.hint_pressed.connect(ask_hint)
@@ -153,7 +162,7 @@ func _refuse_move(target: String) -> void:
 
 func _blocked() -> bool:
 	return (not _pending.is_empty() or state.is_empty() or hud.dialogue_open or hud.is_paused()
-		or hud.offline_visible() or hud.notebook_open() or hud.ending_open())
+		or hud.offline_visible() or hud.notebook_open() or hud.ending_open() or hud.story_open())
 
 
 # Using people and spots.
@@ -227,7 +236,7 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 		hud.set_paused(false)
 		hud.close_dialogue()
 		_apply_state(data["state"], true)
-		hud.show_message(str(data.get("opening", "")))
+		_show_opening(data)
 		_describe_place()
 		return
 
@@ -235,7 +244,7 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 	match kind:
 		"intro":
 			_apply_state(data["state"], true)
-			hud.show_message(str(data.get("opening", text)))
+			_show_opening(data)
 			_describe_place()
 			return
 		"move":
@@ -269,6 +278,18 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 		hud.show_ending(text)
 
 
+## The opening (or where a saved game resumes), from the server, in the centred panel.
+func _show_opening(data: Dictionary) -> void:
+	_story = str(data.get("story", ""))
+	var resumed: bool = data.get("resumed", false)
+	hud.show_story(str(data.get("opening", data.get("text", ""))), "Close" if resumed else "Begin")
+
+
+func _process(delta: float) -> void:
+	if not state.is_empty():
+		labels.update_labels(world, player.feet(), _focus, delta)
+
+
 func _on_unreachable(message: String) -> void:
 	_pending = {}
 	hud.set_busy(false)
@@ -286,6 +307,7 @@ func _apply_state(new_state: Dictionary, respawn: bool) -> void:
 		world.rebuild(open_ids)
 	world.set_people(state.get("characters", []), state.get("missing_person", null))
 	world.set_spots(state.get("locations", []))
+	world.set_signs(state.get("locations", []))
 	hud.set_notebook(str(state.get("objective", "")), state.get("notebook", []))
 	hud.set_area(str(state["location"]["name"]))
 	var here: String = state["location"]["id"]
@@ -314,6 +336,12 @@ func _show_status() -> void:
 # Keys, settings.
 
 func _unhandled_input(event: InputEvent) -> void:
+	if hud.story_open():
+		if (event.is_action_pressed("ui_accept") or event.is_action_pressed("interact")
+				or event.is_action_pressed("pause")):
+			hud.close_story()
+			get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("pause"):
 		if hud.dialogue_open:
 			hud.close_dialogue()

@@ -19,7 +19,7 @@ from typing import Any
 from game.ai.manager import AIManager
 from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, OBJECTIVE
 from game.engine import InvalidClick, item_display_name, show_items
-from game.frontend import opening_text, start_new_game, start_text
+from game.frontend import opening_text, start_new_game, start_text, story_text
 from game.knowledge import CLUE_IDS
 from game.models import GameState
 from game.session import NEW_GAME_WORDS, InputSession, SessionOutput
@@ -121,6 +121,8 @@ class GameBridge:
         return {
             "text": start_text(self.state, self.resumed),
             "opening": opening_text(self.state, self.resumed),
+            "story": story_text(),
+            "resumed": self.resumed,
             "state": self.view(),
         }
 
@@ -186,7 +188,8 @@ class GameBridge:
             opening = opening_text(state, resumed=False)
             if backup is not None:
                 opening = f"Your previous game is kept as {backup.name}.\n{opening}"
-            return {"text": text, "opening": opening, "state": self.view(), "new_game": True}
+            return {"text": text, "opening": opening, "story": story_text(), "resumed": False,
+                    "state": self.view(), "new_game": True}
         if output.quit:
             save_game(self.state, self.save_path)
             return {"text": QUIT_TEXT, "state": self.view()}

@@ -121,6 +121,19 @@ class StateEndpointTests(BridgeTestCase):
         self.assertIn(f"You resume your search in {LOCATIONS[START]['name']}.", text)
         self.assertNotIn(OPENING, text)
 
+    def test_intro_carries_the_story_for_screens(self) -> None:
+        # Godot G1 Part G: the opening panel, and the Story button that reshows it.
+        reply = self.ok("GET", "/intro")
+        self.assertFalse(reply["resumed"])
+        self.assertEqual(reply["story"], f"{OBJECTIVE}\n{OPENING}")
+        self.assertEqual(reply["opening"], reply["story"])
+        state = new_game_state()
+        self.start_server(GameBridge(state, self.save_path, resumed=True))
+        reply = self.ok("GET", "/intro")
+        self.assertTrue(reply["resumed"])
+        self.assertEqual(reply["story"], f"{OBJECTIVE}\n{OPENING}")
+        self.assertEqual(reply["opening"], f"{OBJECTIVE}\nYou resume your search in {LOCATIONS[START]['name']}.")
+
 
 class ClickTests(BridgeTestCase):
     def test_move_click_travels_records_and_saves(self) -> None:
@@ -287,6 +300,8 @@ class NewGameTests(BridgeTestCase):
         self.assertEqual(backups[0].read_bytes(), saved)
         self.assertIn(f"Your previous game is kept as {backups[0].name}.", reply["text"])
         self.assertIn(OPENING, reply["text"])
+        self.assertEqual(reply["story"], f"{OBJECTIVE}\n{OPENING}")
+        self.assertFalse(reply["resumed"])
         self.assertEqual(reply["state"]["location"]["id"], START)
         self.assertEqual(load_game(self.save_path).to_dict(), self.bridge.state.to_dict())
         self.assertEqual(self.bridge.state.action_history, [])

@@ -19,6 +19,8 @@ signal touch_setting_changed(enabled: bool)
 signal brightness_changed(value: float)
 signal volume_changed(value: float)
 signal reduce_flashing_changed(enabled: bool)
+signal story_pressed
+signal story_closed
 
 const SHOW_HELP := "To present evidence, use Show."
 const PLAYER_COLOR := Color(0.6, 0.82, 1.0)
@@ -54,6 +56,9 @@ var _portrait_path := ""
 var _brightness: HSlider
 var _volume: HSlider
 var _flashing_toggle: CheckButton
+var _story: ColorRect
+var _story_text: Label
+var _story_button: Button
 var _notebook: PanelContainer
 var _notebook_text: RichTextLabel
 var _pause: PanelContainer
@@ -282,6 +287,40 @@ func offline_text() -> String:
 	return _offline_text.text
 
 
+## Show story text from the server in the centred panel, with a button to close it.
+func show_story(text: String, button_text: String) -> void:
+	# Each line from the server is its own paragraph (the objective, then the story).
+	_story_text.text = "\n\n".join(Array(text.strip_edges().split("\n")).filter(func(line): return line.strip_edges() != ""))
+	_story_button.text = button_text
+	_story.visible = true
+	_story_button.grab_focus()
+
+
+func close_story() -> void:
+	if not _story.visible:
+		return
+	_story.visible = false
+	_story_button.release_focus()
+	story_closed.emit()
+
+
+func story_open() -> bool:
+	return _story.visible
+
+
+func story_text() -> String:
+	return _story_text.text
+
+
+func story_button_text() -> String:
+	return _story_button.text
+
+
+## Press the panel's button, as a click would. For the tests.
+func press_story_button() -> void:
+	_story_button.pressed.emit()
+
+
 func set_touch_controls(enabled: bool) -> void:
 	_touch.visible = enabled
 	_touch_toggle.set_pressed_no_signal(enabled)
@@ -347,7 +386,7 @@ func _build() -> void:
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	top_right.add_child(buttons)
-	for entry in [["Notebook (N)", toggle_notebook], ["Hint (H)", func() -> void: hint_pressed.emit()],
+	for entry in [["Story", func() -> void: story_pressed.emit()], ["Notebook (N)", toggle_notebook], ["Hint (H)", func() -> void: hint_pressed.emit()],
 			["Menu (Esc)", func() -> void: set_paused(not is_paused())]]:
 		var button := _button(entry[0], entry[1])
 		button.focus_mode = Control.FOCUS_NONE
@@ -390,6 +429,7 @@ func _build() -> void:
 	_build_notebook(root)
 	_build_pause(root)
 	_build_ending(root)
+	_build_story(root)
 	_build_offline(root)
 
 
@@ -568,6 +608,50 @@ func _build_ending(root: Control) -> void:
 		_ending.visible = false
 		new_game_pressed.emit()))
 	row.add_child(_button("Close", func() -> void: _ending.visible = false))
+
+
+func _build_story(root: Control) -> void:
+	# The opening story, centred over a dimmed scene. Taps close it too, since
+	# touches don't press buttons in this project.
+	_story = ColorRect.new()
+	_story.color = Color(0.0, 0.0, 0.02, 0.62)
+	_story.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_story.mouse_filter = Control.MOUSE_FILTER_STOP
+	_story.visible = false
+	_story.gui_input.connect(_on_story_input)
+	root.add_child(_story)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_story.add_child(center)
+	var panel := _panel(Color(0.06, 0.07, 0.11, 0.97))
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 22)
+	panel.add_child(box)
+	_story_text = Label.new()
+	_story_text.custom_minimum_size = Vector2(620, 0)
+	_story_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_story_text.add_theme_font_size_override("font_size", 22)
+	_story_text.add_theme_constant_override("line_spacing", 6)
+	box.add_child(_story_text)
+	_story_button = _button("Begin", close_story)
+	_story_button.custom_minimum_size = Vector2(180, 44)
+	_story_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_story_button.add_theme_font_size_override("font_size", 20)
+	_story_button.gui_input.connect(_on_story_input)
+	box.add_child(_story_button)
+	var keys := Label.new()
+	keys.text = "Enter, Space, E or Esc"
+	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	keys.add_theme_color_override("font_color", NOTE_COLOR)
+	box.add_child(keys)
+
+
+func _on_story_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed:
+		close_story()
 
 
 func _build_offline(root: Control) -> void:

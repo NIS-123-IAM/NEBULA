@@ -30,6 +30,7 @@ var _occluders: Node2D
 var _walls: StaticBody2D
 var _people: Node2D
 var _spots: Node2D
+var _signs: Node2D
 var _static_glows: Node2D
 var _spot_glows: Node2D
 var _zone_of := {}  # Vector2i tile -> place ID, for open places only
@@ -56,6 +57,7 @@ func _ready() -> void:
 	add_child(_walls)
 	_scenery = _sorted("Scenery")
 	_spots = _sorted("Spots")
+	_signs = _sorted("Signs")
 	_people = _sorted("People")
 	glow_layer = CanvasLayer.new()
 	glow_layer.name = "Glows"
@@ -220,6 +222,8 @@ func set_spots(locations: Array) -> void:
 			var found: bool = spot.get("found", false)
 			var node := _add_interactable(_spots, "spot", spot["id"], str(spot.get("label", "")),
 				str(spot.get("action", "")), place.get("id", ""), look["tile"])
+			# Whether the spot is done comes from /state, never from the screen.
+			node.set_meta("found", found)
 			var piece := Scenery.new()
 			piece.setup(look["kind"])
 			piece.position = Vector2(0, 4)
@@ -238,6 +242,39 @@ func set_spots(locations: Array) -> void:
 				_spot_glows.add_child(screen)
 				_pulses.append([screen, 0.8, 0.0, null, 0.0])
 			_pulses.append([glow, 0.16 if found else 0.42, float(_pulses.size()), light, 0.9])
+
+
+## A sign at the entrance of each open place, for its name from /state.
+## Places /state does not list (locked ones) get no sign.
+func set_signs(locations: Array) -> void:
+	for child in _signs.get_children():
+		child.queue_free()
+	for place in locations:
+		var area: Dictionary = LumenLevel.AREAS.get(place.get("id", ""), {})
+		if not area.has("sign"):
+			continue
+		var node := Node2D.new()
+		node.name = "Sign_" + str(place["id"])
+		node.position = LumenLevel.to_world(area["sign"])
+		node.set_meta("kind", "sign")
+		node.set_meta("id", place["id"])
+		node.set_meta("label", str(place.get("name", "")))
+		node.set_meta("place", place["id"])
+		var post := Scenery.new()
+		post.setup("sign")
+		post.position = Vector2(0, 5)
+		node.add_child(post)
+		_signs.add_child(node)
+
+
+## Everything that gets a name label: spots, people and place signs.
+func label_targets() -> Array:
+	var out: Array = []
+	for holder in [_spots, _people, _signs]:
+		for node in holder.get_children():
+			if not node.is_queued_for_deletion():
+				out.append(node)
+	return out
 
 
 ## Everything the player can use, nearest first, within reach of a point.

@@ -16,7 +16,7 @@ import zlib
 from pathlib import Path
 
 from game.bridge import BridgeServer, GameBridge
-from game.content import CHARACTERS, LOCATIONS
+from game.content import CHARACTERS, LOCATIONS, OBJECTIVE, OPENING
 from game.engine import CASE_SOLVED_REPLY, process_action
 from game.state import new_game_state
 from game.state_store import save_game
@@ -27,6 +27,7 @@ _PATTERNS = (
     "D:/Tools/Godot/**/Godot_v4*_console.exe",
     str(Path.home() / "Downloads" / "**" / "Godot_v4*_console.exe"),
 )
+START = new_game_state().player_location
 GOAL = next(place for place, location in LOCATIONS.items() if location.get("locked"))
 SIGNAL_AT_SQUARE = ("go to clinic", "go to observatory", "investigate", "go to clinic", "go to square")
 PATH_B = (*SIGNAL_AT_SQUARE, "tell mara about the signal", "go to clinic", "go to observatory", f"go to {LOCATIONS[GOAL]['name']}")
@@ -82,10 +83,10 @@ class GodotScreenTests(unittest.TestCase):
         result = run_godot("--import", timeout=300)
         cls.import_output = result.stdout + result.stderr
 
-    def scenario(self, name: str, state=None, **options: str) -> GameBridge:
+    def scenario(self, name: str, state=None, resumed: bool = False, **options: str) -> GameBridge:
         """Run one smoke.gd scenario against a real server; return its bridge."""
         with tempfile.TemporaryDirectory() as temp_dir:
-            bridge = GameBridge(state or new_game_state(), Path(temp_dir) / "game_state.json")
+            bridge = GameBridge(state or new_game_state(), Path(temp_dir) / "game_state.json", resumed=resumed)
             server = BridgeServer("127.0.0.1", 0, bridge)
             thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
             thread.start()
@@ -187,6 +188,26 @@ class GodotScreenTests(unittest.TestCase):
         state = played("go to clinic")
         here = [cid for cid, c in CHARACTERS.items() if c["location"] == "clinic"]
         self.scenario("glance", state, person=here[0])
+
+    def test_spot_labels_fade_with_distance_and_show_done(self) -> None:
+        mara = next(cid for cid, c in CHARACTERS.items() if c["location"] == "town_square")
+        start = LOCATIONS[START]
+        bridge = self.scenario(
+            "labels", person=mara, spot=start["clue_id"], spot_name=start["clue_spot"],
+            hidden_id=GOAL, hidden_name=LOCATIONS[GOAL]["name"],
+        )
+        record = bridge.state.action_history[-1]
+        self.assertEqual(record.kind, "investigate")
+        self.assertTrue(record.raw_text.startswith("[interact] "), record.raw_text)
+        known = [item.label for item in bridge.state.knowledge_items if bridge.state.player_knows(item.knowledge_id)]
+        self.assertIn(start["clue_id"], known)
+
+    def test_opening_panel_blocks_movement_and_reopens(self) -> None:
+        story = f"{OBJECTIVE}\n{OPENING}"
+        self.scenario("story", expect=OPENING, button="Begin", story=OBJECTIVE)
+        resume = f"You resume your search in {LOCATIONS[START]['name']}."
+        self.scenario("story", resumed=True, expect=resume, button="Close", story=OPENING)
+        self.assertIn(OPENING, story)
 
     def test_screen_explains_when_the_server_is_not_running(self) -> None:
         with socket.socket() as probe:

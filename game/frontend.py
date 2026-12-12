@@ -21,12 +21,17 @@ def locations_line(state: GameState) -> str:
     return "Locations: " + ", ".join(LOCATIONS[place]["name"] for place in open_locations(state))
 
 
+def story_text() -> str:
+    """The objective and the opening story, for a screen to show or reshow."""
+    return f"{OBJECTIVE}\n{OPENING}"
+
+
 def opening_text(state: GameState, resumed: bool) -> str:
     """The objective and the opening (or where the player resumes), without the
     terminal's typed-command help: for screens that are played with controls."""
     if resumed:
         return f"{OBJECTIVE}\nYou resume your search in {LOCATIONS[state.player_location]['name']}."
-    return f"{OBJECTIVE}\n{OPENING}"
+    return story_text()
 
 
 def start_text(state: GameState, resumed: bool) -> str:

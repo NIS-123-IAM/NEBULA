@@ -8,7 +8,7 @@ extends SceneTree
 ## (a hidden place, an item to show) are passed in by the Python test.
 ##
 ## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
-## atmosphere, portraits, glance.
+## atmosphere, portraits, glance, labels, story.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -19,6 +19,7 @@ var _step := 0
 var _step_time := 0.0
 var _mark := 0
 var _text_mark := 0
+var _mark_position := Vector2.ZERO
 
 
 func _initialize() -> void:
@@ -50,6 +51,9 @@ func _physics_process(delta: float) -> bool:
 		return true
 	if _main.state.is_empty():
 		return false
+	if scenario != "story" and _main.hud.story_open():
+		# Every other scenario starts once the opening panel is read.
+		_main.hud.close_story()
 	call("_" + scenario)
 	return false
 
@@ -196,7 +200,7 @@ func _visible_texts() -> String:
 
 
 func _collect_texts(node: Node, texts: Array) -> void:
-	if node is Label or node is Button:
+	if node is Label or node is Button or node is WorldLabel:
 		texts.append(node.text)
 	for key in ["label"]:
 		if node.has_meta(key):
@@ -241,6 +245,10 @@ func _unlock() -> void:
 				_fail("the opened place is not drawn")
 			elif not _args["hidden_name"] in _visible_texts():
 				_fail("the opened place is not named anywhere")
+			elif _main.labels.label("sign:" + _args["hidden_id"]) == null:
+				# Labels are made on the next frame.
+				if _step_time > 1.0:
+					_fail("the opened place has no sign")
 			else:
 				_pass()
 
@@ -295,7 +303,7 @@ func _newgame() -> void:
 				_fail("the player was not moved to the start")
 			elif _main.hud.is_paused():
 				_fail("the menu is still open")
-			elif not "kept as" in _main.hud.message_text():
+			elif not "kept as" in _main.hud.story_text():
 				_fail("the backup is not mentioned")
 			else:
 				_pass()
@@ -392,6 +400,137 @@ func _glance() -> void:
 			_fail("glanced %s, away from %s" % [figure.facing, toward])
 	elif _step_time > 12.0:
 		_fail("never glanced")
+
+
+func _labels() -> void:
+	var key: String = "spot:" + _args["spot"]
+	match _step:
+		0:
+			# Before the unlock: nothing for the locked place, a sign for each open one.
+			# (Labels are made on the first drawn frame after the state arrives.)
+			if _main.labels.entries().is_empty():
+				return
+			for entry in _main.labels.entries():
+				if entry["place"] == _args["hidden_id"] or entry["text"] == _args["hidden_name"]:
+					_fail("a label for the locked place: %s" % entry)
+					return
+			var signs: Array = _main.labels.entries().filter(func(e): return e["kind"] == "sign")
+			if signs.size() != _main.state["locations"].size():
+				_fail("%d signs for %d open places" % [signs.size(), _main.state["locations"].size()])
+			elif _main.labels.label(key) == null:
+				_fail("no label for " + key)
+			elif _main.labels.label("person:" + _args["person"]) == null:
+				_fail("no label for " + _args["person"])
+			else:
+				_place(LumenLevel.SPOTS[_args["spot"]]["tile"] + Vector2i(6, 6))
+				_next()
+		1:
+			if _step_time < 1.0:
+				return
+			var tag: WorldLabel = _main.labels.label(key)
+			if tag.alpha > 0.01 or tag.visible:
+				_fail("the label shows while far away (%.2f)" % tag.alpha)
+				return
+			var spot: Node2D = null
+			for node in _main.world.label_targets():
+				if node.get_meta("id", "") == _args["spot"]:
+					spot = node
+			_main.player.place_at(spot.position + Vector2(0, 12))
+			_next()
+		2:
+			if _step_time < 1.0:
+				return
+			var tag: WorldLabel = _main.labels.label(key)
+			if tag.alpha < 0.99 or not tag.visible:
+				_fail("the label is not shown up close (%.2f)" % tag.alpha)
+			elif not tag.highlight:
+				_fail("the label in reach is not highlighted")
+			elif tag.done or tag.text != _args["spot_name"]:
+				_fail("the label is '%s', done %s" % [tag.text, tag.done])
+			else:
+				_main.interact()
+				_next()
+		3:
+			if _step_time < 0.5:
+				return
+			var tag: WorldLabel = _main.labels.label(key)
+			if not tag.done:
+				_fail("the used spot is not shown as done")
+			else:
+				_place(LumenLevel.SPOTS[_args["spot"]]["tile"] + Vector2i(6, 6))
+				_next()
+		4:
+			if _step_time < 1.0:
+				return
+			var tag: WorldLabel = _main.labels.label(key)
+			if tag.alpha > 0.01:
+				_fail("the label stays after walking away (%.2f)" % tag.alpha)
+			else:
+				_pass()
+
+
+func _story() -> void:
+	var hud: Hud = _main.hud
+	match _step:
+		0:
+			if not hud.story_open():
+				_fail("no story panel at the start")
+			elif not _args["expect"] in hud.story_text():
+				_fail("the panel says '%s'" % hud.story_text())
+			elif hud.story_button_text() != _args["button"]:
+				_fail("the button says '%s'" % hud.story_button_text())
+			else:
+				_mark_position = _main.player.global_position
+				_go(Vector2.RIGHT)
+				_next()
+		1:
+			if _step_time < 0.6:
+				return
+			if _main.player.global_position.distance_to(_mark_position) > 0.5:
+				_fail("the player moved while the story was open")
+				return
+			_go(Vector2.ZERO)
+			hud.press_story_button()
+			if hud.story_open():
+				_fail("the button did not close the story")
+				return
+			hud.story_pressed.emit()
+			_next()
+		2:
+			if not hud.story_open():
+				_fail("the Story button did not reopen it")
+			elif not _args["story"] in hud.story_text():
+				_fail("the reopened panel says '%s'" % hud.story_text())
+			else:
+				_key(KEY_E)
+				_next()
+		3:
+			if _step_time < 0.2:
+				return
+			if hud.story_open():
+				_fail("E did not close the story")
+				return
+			hud.story_pressed.emit()
+			_key(KEY_ESCAPE)
+			_next()
+		4:
+			if _step_time < 0.2:
+				return
+			if hud.story_open():
+				_fail("Esc did not close the story")
+			elif hud.is_paused():
+				_fail("Esc closing the story also opened the menu")
+			else:
+				_pass()
+
+
+func _key(code: Key) -> void:
+	for pressed in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = code
+		event.keycode = code
+		event.pressed = pressed
+		Input.parse_input_event(event)
 
 
 func _pass() -> void:

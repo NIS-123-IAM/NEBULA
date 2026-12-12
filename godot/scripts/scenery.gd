@@ -79,6 +79,8 @@ func _draw() -> void:
 			_draw_key_hook()
 		"debris":
 			_draw_debris()
+		"sign":
+			_draw_sign()
 
 
 func _draw_building() -> void:
@@ -363,6 +365,18 @@ func _draw_key_hook() -> void:
 	draw_arc(Vector2(3.5, -9.5), 2.2, 0, TAU, 12, Color("c9a640"), 0.8, true)
 	draw_line(Vector2(4.5, -7.5), Vector2(5.5, -4.5), Color("c9a640"), 0.8, true)
 	draw_circle(Vector2(2.5, -7), 0.9, Color("d8b54a"), true, -1.0, true)
+
+
+func _draw_sign() -> void:
+	# A wooden post with a board; the place name is shown over it as a label.
+	draw_colored_polygon(Art.ellipse(Vector2(0, 0), Vector2(5, 1.8), 12), Color(0, 0, 0, 0.4))
+	draw_line(Vector2(0, 0), Vector2(0, -12), Art.OUTLINE, 2.8, true)
+	draw_line(Vector2(0, 0), Vector2(0, -12), Color("4a3a2e"), 1.8, true)
+	var board := Rect2(Vector2(-8, -17), Vector2(16, 7))
+	draw_rect(board.grow(1.0), Art.OUTLINE)
+	draw_rect(board, Color("5b4636"))
+	draw_line(board.position + Vector2(1, 2.5), board.position + Vector2(15, 2.5), Color("4a3a2e"), 0.5)
+	draw_line(board.position + Vector2(1, 4.8), board.position + Vector2(15, 4.8), Color("4a3a2e"), 0.5)
 
 
 func _draw_debris() -> void:

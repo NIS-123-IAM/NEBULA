@@ -11,12 +11,14 @@ const TILE := 16
 ## The drawn map, in tiles. Everything outside the open zones is forest.
 const BOUNDS := Rect2i(-10, -28, 110, 68)
 
-## Each place: its yard, spawn point, people slots, scenery, lamps and puddles.
+## Each place: its yard, spawn point, entrance sign, people slots, scenery,
+## lamps and puddles. The sign shows the place name /state gives.
 ## A building's rect is its solid footprint; roofs and towers rise above it.
 const AREAS := {
 	"town_square": {
 		"rect": Rect2i(0, 10, 22, 18),
 		"spawn": Vector2i(11, 21),
+		"sign": Vector2i(20, 16),
 		"npc_slots": [Vector2i(14, 19)],
 		"plaza": Rect2i(6, 16, 10, 8),
 		"buildings": [
@@ -32,6 +34,7 @@ const AREAS := {
 	"clinic": {
 		"rect": Rect2i(30, 10, 20, 18),
 		"spawn": Vector2i(40, 21),
+		"sign": Vector2i(31, 16),
 		"npc_slots": [Vector2i(43, 18)],
 		"buildings": [
 			{"rect": Rect2i(35, 11, 9, 5), "kind": "clinic", "lit": [0, 2]},
@@ -50,6 +53,7 @@ const AREAS := {
 	"observatory": {
 		"rect": Rect2i(58, 10, 22, 18),
 		"spawn": Vector2i(64, 22),
+		"sign": Vector2i(59, 16),
 		"npc_slots": [Vector2i(72, 19)],
 		"buildings": [
 			{"rect": Rect2i(63, 12, 9, 5), "kind": "observatory", "lit": [1]},
@@ -63,6 +67,7 @@ const AREAS := {
 	"relay_station": {
 		"rect": Rect2i(58, -18, 22, 18),
 		"spawn": Vector2i(68, -5),
+		"sign": Vector2i(66, -2),
 		"npc_slots": [],
 		"buildings": [
 			{"rect": Rect2i(64, -15, 9, 5), "kind": "tower", "lit": []},
