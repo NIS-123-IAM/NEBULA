@@ -270,8 +270,12 @@ func ending_open() -> bool:
 	return _ending.visible
 
 
-func show_offline(message: String) -> void:
-	_offline_text.text = message + "\n\nStart it from the NEBULA folder with:\n\n    python server.py\n\nthen press Retry."
+## manual: the server is started by hand, so say how; otherwise Retry restarts it.
+func show_offline(message: String, manual: bool = true, details: String = "") -> void:
+	if manual:
+		_offline_text.text = message + "\n\nStart it from the NEBULA folder with:\n\n    python server.py\n\nthen press Retry."
+	else:
+		_offline_text.text = message + ("\n\n" + details if details != "" else "") + "\n\nPress Retry to start it again."
 	_offline.visible = true
 
 

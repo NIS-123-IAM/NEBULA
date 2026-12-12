@@ -9,6 +9,7 @@ import os
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -18,11 +19,14 @@ from pathlib import Path
 from game.bridge import BridgeServer, GameBridge
 from game.content import CHARACTERS, LOCATIONS, OBJECTIVE, OPENING
 from game.engine import CASE_SOLVED_REPLY, process_action
+from game.save_lock import ALREADY_RUNNING, SaveLock
 from game.state import new_game_state
 from game.state_store import save_game
 from game.story import unlock_path
 
-PROJECT = Path(__file__).resolve().parent.parent / "godot"
+REPO = Path(__file__).resolve().parent.parent
+PROJECT = REPO / "godot"
+PERSONAL_SAVE = REPO / "saves" / "game_state.json"
 _PATTERNS = (
     "D:/Tools/Godot/**/Godot_v4*_console.exe",
     str(Path.home() / "Downloads" / "**" / "Godot_v4*_console.exe"),
@@ -67,6 +71,59 @@ def tiny_png() -> bytes:
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def pid_running(pid: int) -> bool:
+    """Whether a process is alive, without signalling it (os.kill would end it on Windows)."""
+    if os.name == "nt":
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def start_server_process(save: Path) -> tuple[subprocess.Popen, int]:
+    """server.py in its own process on a free port, as the Godot launcher starts it."""
+    process = subprocess.Popen(
+        [sys.executable, str(REPO / "server.py"), "--port", "0", "--exit-with-stdin", "--save-path", str(save)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding="utf-8", errors="replace",
+    )
+    for line in process.stdout:
+        if line.startswith("NEBULA-READY "):
+            return process, int(line.split('"port": ', 1)[1].split(",", 1)[0])
+    raise AssertionError("server.py never got ready")
+
+
+def stop_server_process(process: subprocess.Popen) -> int:
+    process.stdin.close()
+    code = process.wait(timeout=10)
+    process.stdout.close()
+    return code
+
+
+def personal_save_stamp():
+    return PERSONAL_SAVE.stat().st_mtime_ns if PERSONAL_SAVE.exists() else None
+
+
 def played(*commands: str):
     state = new_game_state()
     for command in commands:
@@ -83,20 +140,28 @@ class GodotScreenTests(unittest.TestCase):
         result = run_godot("--import", timeout=300)
         cls.import_output = result.stdout + result.stderr
 
-    def scenario(self, name: str, state=None, resumed: bool = False, **options: str) -> GameBridge:
-        """Run one smoke.gd scenario against a real server; return its bridge."""
+    def scenario(self, name: str, state=None, resumed: bool = False, launch: bool = False,
+                 **options: str) -> GameBridge:
+        """Run one smoke.gd scenario against a real server; return its bridge.
+
+        launch: let the launcher start a server (on an unused temporary save) if
+        it found none; otherwise starting one is off.
+        """
         with tempfile.TemporaryDirectory() as temp_dir:
             bridge = GameBridge(state or new_game_state(), Path(temp_dir) / "game_state.json", resumed=resumed)
             server = BridgeServer("127.0.0.1", 0, bridge)
             thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
             thread.start()
+            unused = Path(temp_dir) / "unused" / "game_state.json"
             args = [f"--port={server.server_address[1]}", f"--scenario={name}"]
+            args += [f"--save-path={unused}", f"--python={sys.executable}"] if launch else ["--no-launch"]
             args += [f"--{key}={value}" for key, value in options.items()]
             try:
                 result = run_godot("--script", "res://tests/smoke.gd", "--", *args)
             finally:
                 server.shutdown()
                 server.server_close()
+            self.assertFalse(unused.parent.exists(), "the launcher started a server")
         output = result.stdout + result.stderr
         self.assertIn("SMOKE OK", output, output)
         self.assertEqual(result.returncode, 0, output)
@@ -161,7 +226,8 @@ class GodotScreenTests(unittest.TestCase):
             threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
             try:
                 result = run_godot("--script", "res://tests/smoke.gd", "--",
-                                   f"--port={server.server_address[1]}", "--scenario=newgame", f"--start={start}")
+                                   f"--port={server.server_address[1]}", "--scenario=newgame", f"--start={start}",
+                                   "--no-launch")
             finally:
                 server.shutdown()
                 server.server_close()
@@ -209,11 +275,55 @@ class GodotScreenTests(unittest.TestCase):
         self.scenario("story", resumed=True, expect=resume, button="Close", story=OPENING)
         self.assertIn(OPENING, story)
 
+    # Part G3-A: the launcher.
+
+    def launch(self, scenario: str, save: Path, *args: str) -> str:
+        result = run_godot("--script", "res://tests/smoke.gd", "--", f"--port={free_port()}",
+                           f"--scenario={scenario}", f"--save-path={save}", *args)
+        output = result.stdout + result.stderr
+        self.assertIn("SMOKE OK", output, output)
+        self.assertEqual(result.returncode, 0, output)
+        self.assertEqual(errors_in(output), [], output)
+        return output
+
+    def test_launcher_starts_its_own_server_and_stops_only_that_one(self) -> None:
+        before = personal_save_stamp()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            save = Path(temp_dir) / "game" / "game_state.json"
+            other, _ = start_server_process(Path(temp_dir) / "other" / "game_state.json")
+            try:
+                output = self.launch("launcher", save, f"--python={sys.executable}", "--ai_text=Local AI")
+                pid = int(output.split("SERVER PID=", 1)[1].split()[0])
+                self.assertFalse(pid_running(pid))
+                self.assertIsNone(other.poll(), "the other server was stopped")
+                self.assertNotEqual(pid, other.pid)
+            finally:
+                self.assertEqual(stop_server_process(other), 0)
+            with SaveLock(save) as lock:
+                self.assertTrue(lock.held)
+        self.assertEqual(personal_save_stamp(), before)
+
+    def test_launcher_uses_a_server_that_is_already_running(self) -> None:
+        self.scenario("reuse", launch=True)
+
+    def test_a_missing_python_gives_a_friendly_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            save = Path(temp_dir) / "game_state.json"
+            self.launch("launchfail", save, "--python=C:/nope/python.exe", "--expect=Python wasn't found")
+            self.assertFalse(save.exists())
+
+    def test_a_locked_save_says_the_other_game_is_running(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            save = Path(temp_dir) / "game_state.json"
+            with SaveLock(save):
+                self.launch("launchfail", save, f"--python={sys.executable}", f"--expect={ALREADY_RUNNING}")
+            self.assertFalse(save.exists())
+
     def test_screen_explains_when_the_server_is_not_running(self) -> None:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             free_port = probe.getsockname()[1]
-        result = run_godot("--script", "res://tests/smoke.gd", "--", f"--port={free_port}", "--scenario=offline")
+        result = run_godot("--script", "res://tests/smoke.gd", "--", f"--port={free_port}", "--scenario=offline", "--no-launch")
         output = result.stdout + result.stderr
         self.assertIn("SMOKE OK", output, output)
         self.assertEqual(result.returncode, 0, output)

@@ -32,6 +32,8 @@ MAX_BODY_BYTES = 16 * 1024
 # A refused body is read and dropped up to this size, so the client still gets the reply.
 _MAX_DISCARD_BYTES = 1024 * 1024
 QUIT_TEXT = "Game saved. You can close the game window."
+# Sent by GET /hello, so a screen can tell a NEBULA server from anything else on a port.
+SERVER_NAME = "NEBULA"
 
 
 class BridgeError(Exception):
@@ -116,6 +118,10 @@ class GameBridge:
                 "location": MISSING_PERSON["location"],
             }
         return view
+
+    def hello(self) -> dict[str, Any]:
+        """Who is answering, and whether the local AI is on; nothing about the game."""
+        return {"server": SERVER_NAME, "ai": self.session.ai_manager is not None}
 
     def intro(self) -> dict[str, Any]:
         return {
@@ -320,6 +326,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _route(self, method: str, body: dict[str, Any]) -> dict[str, Any]:
         bridge = self.server.bridge
         routes = {
+            ("GET", "/hello"): bridge.hello,
             ("GET", "/state"): lambda: {"state": bridge.view()},
             ("GET", "/intro"): bridge.intro,
             ("POST", "/action"): lambda: bridge.click(

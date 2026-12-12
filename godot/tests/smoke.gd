@@ -8,7 +8,7 @@ extends SceneTree
 ## (a hidden place, an item to show) are passed in by the Python test.
 ##
 ## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
-## atmosphere, portraits, glance, labels, story.
+## atmosphere, portraits, glance, labels, story, launcher, reuse, launchfail.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -39,6 +39,9 @@ func _physics_process(delta: float) -> bool:
 	if _main.client.busy:
 		return false
 	var scenario: String = _args.get("scenario", "load")
+	if scenario == "launchfail":
+		_launchfail()
+		return false
 	if scenario == "offline":
 		if _main.hud.offline_visible():
 			if "python server.py" in _main.hud.offline_text():
@@ -49,7 +52,8 @@ func _physics_process(delta: float) -> bool:
 	if _main.hud.offline_visible():
 		_fail("server unreachable: " + _main.hud.offline_text())
 		return true
-	if _main.state.is_empty():
+	if _main.state.is_empty() or _main.loading.is_showing():
+		_step_time = 0.0
 		return false
 	if scenario != "story" and _main.hud.story_open():
 		# Every other scenario starts once the opening panel is read.
@@ -531,6 +535,63 @@ func _key(code: Key) -> void:
 		event.keycode = code
 		event.pressed = pressed
 		Input.parse_input_event(event)
+
+
+# The launcher.
+
+## Started its own server, played against it, then stops only that process.
+func _launcher() -> void:
+	if _step != 0:
+		return
+	var launcher: Launcher = _main.launcher
+	if not launcher.owns_server():
+		_fail("the launcher did not start its own server")
+		return
+	if _main.client.base_url != launcher.owned_url or launcher.owned_url.ends_with(":%d" % launcher.probe_port):
+		_fail("expected a fresh port, got %s" % _main.client.base_url)
+		return
+	if not str(_args.get("ai_text", "")) in _main.loading.ai_text():
+		_fail("the loading screen lacked the AI status: " + _main.loading.ai_text())
+		return
+	_next()
+	_stop_owned_server(launcher.pid)
+
+
+func _stop_owned_server(pid: int) -> void:
+	print("SERVER PID=%d" % pid)
+	await _main.launcher.stop()
+	if OS.is_process_running(pid):
+		_fail("the started server is still running")
+	elif _main.launcher.owns_server():
+		_fail("the launcher still thinks it owns a server")
+	else:
+		_pass()
+
+
+## A server was already running: it is used, and nothing is started.
+func _reuse() -> void:
+	var launcher: Launcher = _main.launcher
+	if launcher.pid != -1 or launcher.owns_server():
+		_fail("the launcher started a server although one was running")
+	elif not _main.client.base_url.ends_with(":%d" % launcher.probe_port):
+		_fail("the game is not using the running server: " + _main.client.base_url)
+	else:
+		_pass()
+
+
+## Starting failed: the loading screen explains it in plain words.
+func _launchfail() -> void:
+	if not _main.loading.error_visible():
+		if _main.hud.offline_visible():
+			_fail("showed the manual offline panel instead: " + _main.hud.offline_text())
+		return
+	var text: String = _main.loading.error_text()
+	if not str(_args["expect"]) in text:
+		_fail("the error lacks '%s': %s" % [_args["expect"], text])
+	elif _main.launcher.owns_server():
+		_fail("a server is still running after the failure")
+	else:
+		_pass()
 
 
 func _pass() -> void:
