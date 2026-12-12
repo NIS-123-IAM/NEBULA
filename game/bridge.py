@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import Any
 
 from game.ai.manager import AIManager
-from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, OBJECTIVE
+from game.content import CHARACTERS, GAME_TITLE, LOCATIONS, MISSING_PERSON, OBJECTIVE
 from game.engine import InvalidClick, item_display_name, show_items
-from game.frontend import opening_text, start_new_game, start_text, story_text
+from game.frontend import ending_view, opening_text, start_new_game, start_text, story_text
 from game.knowledge import CLUE_IDS
 from game.models import GameState
 from game.session import NEW_GAME_WORDS, InputSession, SessionOutput
@@ -32,6 +32,8 @@ MAX_BODY_BYTES = 16 * 1024
 # A refused body is read and dropped up to this size, so the client still gets the reply.
 _MAX_DISCARD_BYTES = 1024 * 1024
 QUIT_TEXT = "Game saved. You can close the game window."
+# Sent by GET /hello, so a screen can tell a NEBULA server from anything else on a port.
+SERVER_NAME = "NEBULA"
 
 
 class BridgeError(Exception):
@@ -101,11 +103,9 @@ class GameBridge:
                 if person["location"] in places
             ],
             "clues": [{"id": label, "text": text} for label, text in clues.items()],
-            # What the player can show someone, by knowledge ID.
-            "notebook": [
-                {"id": item.knowledge_id, "name": item_display_name(item), "text": item.content}
-                for item in show_items(state)
-            ],
+            # What the player knows and can show someone, by knowledge ID: clues
+            # (facts found) and statements (what someone said, with who said it).
+            "notebook": [_notebook_entry(item) for item in show_items(state)],
             "case_solved": case_solved(state),
             "awaiting": self.session.awaiting,
             "ai_available": self.session.ai_manager is not None,
@@ -115,7 +115,36 @@ class GameBridge:
                 "name": MISSING_PERSON["name"],
                 "location": MISSING_PERSON["location"],
             }
+            view["ending"] = ending_view(state)
         return view
+
+    def hello(self) -> dict[str, Any]:
+        """Who is answering, and whether the local AI is on; nothing about the game."""
+        return {"server": SERVER_NAME, "ai": self.session.ai_manager is not None}
+
+    def title(self) -> dict[str, Any]:
+        """What a title screen shows: the game's name and whether a save can be continued."""
+        save_exists = self.save_path.exists()
+        return {
+            "title": GAME_TITLE,
+            "save_exists": save_exists,
+            "place": LOCATIONS[self.state.player_location]["name"] if save_exists else None,
+            "case_solved": case_solved(self.state),
+            "ai": self.session.ai_manager is not None,
+            "state": self.view(),
+        }
+
+    def resume(self) -> dict[str, Any]:
+        """Continue the saved game: where the search resumes, for the centred panel."""
+        if not self.save_path.exists():
+            raise BridgeError(409, "There is no saved game to continue.")
+        return {
+            "text": start_text(self.state, resumed=True),
+            "opening": opening_text(self.state, resumed=True),
+            "story": story_text(),
+            "resumed": True,
+            "state": self.view(),
+        }
 
     def intro(self) -> dict[str, Any]:
         return {
@@ -196,6 +225,17 @@ class GameBridge:
         if output.save:
             save_game(self.state, self.save_path)
         return {"text": output.text or "", "state": self.view()}
+
+
+def _notebook_entry(item) -> dict[str, Any]:
+    source = item.source_character_id
+    return {
+        "id": item.knowledge_id,
+        "name": item_display_name(item),
+        "text": item.content,
+        "kind": "statement" if item.kind == "claim" else "clue",
+        "source": CHARACTERS[source]["name"] if source in CHARACTERS else None,
+    }
 
 
 def _spots(place: str, known: dict[str, str]) -> list[dict[str, Any]]:
@@ -320,8 +360,11 @@ class _Handler(BaseHTTPRequestHandler):
     def _route(self, method: str, body: dict[str, Any]) -> dict[str, Any]:
         bridge = self.server.bridge
         routes = {
+            ("GET", "/hello"): bridge.hello,
             ("GET", "/state"): lambda: {"state": bridge.view()},
             ("GET", "/intro"): bridge.intro,
+            ("GET", "/title"): bridge.title,
+            ("POST", "/continue"): bridge.resume,
             ("POST", "/action"): lambda: bridge.click(
                 body.get("kind"), body.get("target"), body.get("via", "click")
             ),

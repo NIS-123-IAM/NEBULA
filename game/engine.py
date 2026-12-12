@@ -1071,10 +1071,15 @@ def _solve_case(state: GameState) -> list[str]:
             dedupe_key="case_solved",
         ),
     )
+    return [*ending_lines(path), NEW_GAME_PROMPT]
+
+
+def ending_lines(path: str | None) -> list[str]:
+    """The ending as the story tells it, with the line for the path taken."""
     lines = [ENDING["arrival"], ENDING["greeting"]]
     if path and f"path_{path.lower()}" in ENDING:
         lines.append(ENDING[f"path_{path.lower()}"])
-    lines.extend((ENDING["notebook"], ENDING["closing"], ENDING["solved"], NEW_GAME_PROMPT))
+    lines.extend((ENDING["notebook"], ENDING["closing"], ENDING["solved"]))
     return lines
 
 

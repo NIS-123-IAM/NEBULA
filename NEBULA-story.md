@@ -185,6 +185,16 @@ The player climbs the ridge past fallen cables. Inside the relay station, Voss s
 
 The game ends with the townspeople helping Voss back to Lumen, and the receiver at the observatory quietly picking up the signal again.
 
+### Ending screen
+
+After the ending, the game screen sums up the case, then shows the credits:
+
+- Title: "Case solved"
+- Path A: "Path A: you caught Orin's lie, and he told you where Voss was."
+- Path B: "Path B: Mara's old maps led you to the relay station."
+- "Evidence found: {found} of 7", counting the seven pieces of evidence in Clues and testimony.
+- "Actions taken: {count}", counting the player's accepted actions.
+
 **Hook for the 3D game:** the signal is never explained. Where it comes from, and who or what sent it, can become the first big job in the 3D guild.
 
 ## Rules for the AI director

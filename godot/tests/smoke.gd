@@ -8,7 +8,8 @@ extends SceneTree
 ## (a hidden place, an item to show) are passed in by the Python test.
 ##
 ## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
-## atmosphere, portraits, glance, labels, story.
+## atmosphere, portraits, glance, labels, story, launcher, reuse, launchfail,
+## title, ending, notebook.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -39,6 +40,9 @@ func _physics_process(delta: float) -> bool:
 	if _main.client.busy:
 		return false
 	var scenario: String = _args.get("scenario", "load")
+	if scenario == "launchfail":
+		_launchfail()
+		return false
 	if scenario == "offline":
 		if _main.hud.offline_visible():
 			if "python server.py" in _main.hud.offline_text():
@@ -49,9 +53,21 @@ func _physics_process(delta: float) -> bool:
 	if _main.hud.offline_visible():
 		_fail("server unreachable: " + _main.hud.offline_text())
 		return true
-	if _main.state.is_empty():
+	if _main.state.is_empty() or _main.loading.is_showing():
+		_step_time = 0.0
 		return false
-	if scenario != "story" and _main.hud.story_open():
+	if scenario == "title":
+		_title()
+		return false
+	if _main.title.is_showing():
+		# Every other scenario starts past the title: Continue if there is a save.
+		_step_time = 0.0
+		_main.title.press("Continue" if _main.title.continue_shown() else "New Game")
+		return false
+	if scenario != "ending" and _main.ending.is_showing():
+		# A solved game opens on its ending screen; other scenarios look past it.
+		_main.ending.hide_ending()
+	if scenario != "story" and not (scenario == "ending" and _step >= 3) and _main.hud.story_open():
 		# Every other scenario starts once the opening panel is read.
 		_main.hud.close_story()
 	call("_" + scenario)
@@ -531,6 +547,274 @@ func _key(code: Key) -> void:
 		event.keycode = code
 		event.pressed = pressed
 		Input.parse_input_event(event)
+
+
+# The title screen.
+
+## Args: continue=true|false (whether a save exists), choose=Continue|New Game,
+## expect (text of the panel that follows), button, question (the server's
+## new-game question, when a save exists and New Game is chosen), touch=true
+## (choose with a tap instead of Enter).
+func _title() -> void:
+	var title: TitleScreen = _main.title
+	var wants_continue: bool = _args.get("continue", "false") == "true"
+	match _step:
+		0:
+			if not title.is_showing():
+				_fail("no title screen after loading")
+			elif title.title_text() != str(_args["title"]):
+				_fail("the title reads '%s'" % title.title_text())
+			elif title.continue_shown() != wants_continue:
+				_fail("Continue shown: %s, save exists: %s" % [title.continue_shown(), wants_continue])
+			elif _main.player.visible or _main.hud.visible or _main.labels.visible:
+				_fail("the player, HUD or labels show behind the title")
+			elif _main.hud.story_open():
+				_fail("the opening panel opened before a choice")
+			elif title.focused_button() != ("Continue" if wants_continue else "New Game"):
+				_fail("the first button is not focused: '%s'" % title.focused_button())
+			else:
+				_mark_position = _main.player.global_position
+				_key(KEY_DOWN)
+				_next()
+		1:
+			var expected_after_down := "New Game" if wants_continue else "Settings"
+			if title.focused_button() != expected_after_down:
+				_fail("Down focused '%s', not %s" % [title.focused_button(), expected_after_down])
+				return
+			_key(KEY_UP)
+			_next()
+		2:
+			if title.focused_button() != ("Continue" if wants_continue else "New Game"):
+				_fail("Up went to '%s'" % title.focused_button())
+			elif _main.player.global_position != _mark_position or _main.moves_sent != 0:
+				_fail("the arrows moved the player behind the title")
+			else:
+				# Choose with the keyboard: move to the button, then Enter.
+				if _args["choose"] == "New Game" and wants_continue:
+					_key(KEY_DOWN)
+				_next()
+		3:
+			if title.focused_button() != _args["choose"]:
+				_fail("expected focus on %s, got '%s'" % [_args["choose"], title.focused_button()])
+				return
+			if _args.get("touch", "") == "true":
+				title.tap(_args["choose"])
+			else:
+				_key(KEY_ENTER)
+			_next()
+		4:
+			if title.confirm_open():
+				if not str(_args.get("question", "")) in title.confirm_text() or not _args.has("question"):
+					_fail("unexpected question: " + title.confirm_text())
+				else:
+					title.press("Yes")
+					_next()
+			elif _main.hud.story_open():
+				_next()
+			elif _step_time > 5.0:
+				_fail("nothing happened after choosing " + _args["choose"])
+		5:
+			if not _main.hud.story_open():
+				if _step_time > 5.0:
+					_fail("no opening panel")
+				return
+			if title.is_showing():
+				_fail("the title is still showing")
+			elif not str(_args["expect"]) in _main.hud.story_text():
+				_fail("the panel says: " + _main.hud.story_text())
+			elif _main.hud.story_button_text() != str(_args["button"]):
+				_fail("the panel button is " + _main.hud.story_button_text())
+			elif not _main.player.visible or not _main.hud.visible:
+				_fail("the player or HUD did not come back")
+			else:
+				_pass()
+
+
+# The notebook.
+
+func _entry(section: String, entry_name: String) -> Dictionary:
+	for row in _main.notebook.sections()[section]:
+		if row["name"] == entry_name:
+			return row
+	return {}
+
+
+## Args: clue, statement, source (who said it), hidden_name, spot (an id to
+## use for a new clue), spot_name (its notebook name), objective.
+func _notebook() -> void:
+	var book: NotebookScreen = _main.notebook
+	match _step:
+		0:
+			_key(KEY_N)
+			_next()
+		1:
+			if _step_time < 0.1:
+				return
+			if not book.is_open():
+				_fail("N did not open the notebook")
+				return
+			var clue := _entry("Clues", _args["clue"])
+			var said := _entry("Statements", _args["statement"])
+			var everything := JSON.stringify(book.sections()) + book.objective_text()
+			if clue.is_empty() or said.is_empty():
+				_fail("missing an entry: " + JSON.stringify(book.sections()))
+			elif not clue["new"] or not said["new"]:
+				_fail("first look: entries should be new")
+			elif said["source"] != str(_args["source"]):
+				_fail("the statement is not credited to " + _args["source"])
+			elif not _entry("Clues", _args["statement"]).is_empty() or not _entry("Statements", _args["clue"]).is_empty():
+				_fail("an entry is in the wrong section")
+			elif str(_args["hidden_name"]) in everything:
+				_fail("the notebook mentions a locked place")
+			elif book.objective_text() != str(_args["objective"]):
+				_fail("the objective reads: " + book.objective_text())
+			elif not _main.player.frozen:
+				_fail("the player can walk while the notebook is open")
+			else:
+				_key(KEY_N)
+				_next()
+		2:
+			if book.is_open():
+				_fail("N did not close the notebook")
+				return
+			_key(KEY_N)
+			_next()
+		3:
+			if not book.is_open() or _entry("Clues", _args["clue"]).get("new", true):
+				_fail("second look: entries already seen are still new")
+				return
+			_key(KEY_ESCAPE)
+			_next()
+		4:
+			if book.is_open() or _main.hud.is_paused():
+				_fail("Esc should close the notebook and nothing else")
+				return
+			for node in _main.world.label_targets():
+				if str(node.get_meta("id", "")) == _args["spot"]:
+					_main.player.place_at(node.position + Vector2(0, 12))
+			_next()
+		5:
+			if _step_time < 0.3:
+				return
+			_main.interact()
+			_next()
+		6:
+			if _main.client.busy or _step_time < 0.3:
+				return
+			_main.notebook.open()
+			var fresh := _entry("Clues", _args["spot_name"])
+			if fresh.is_empty() or not fresh["new"]:
+				_fail("the clue just found is not marked new: " + JSON.stringify(book.sections()))
+			elif _entry("Clues", _args["clue"]).get("new", true):
+				_fail("an old clue is marked new again")
+			else:
+				_pass()
+
+
+# The ending screen.
+
+## Walk from tile 'from' up into the last place to win; then check the ending
+## screen (args: title, path_line, team, author) and press Play again.
+func _ending() -> void:
+	var screen: EndingScreen = _main.ending
+	match _step:
+		0:
+			_place(_tile_arg("from"))
+			_go(Vector2.UP)
+			_next()
+		1:
+			if screen.is_showing():
+				_go(Vector2.ZERO)
+				_next()
+			elif _step_time > 20.0:
+				_fail("never won: in '%s'" % _here())
+		2:
+			if _step_time < 0.3:
+				return
+			var summary := screen.summary_text()
+			var credits := screen.credits_text()
+			if screen.title_text() != str(_args["title"]):
+				_fail("the ending title reads '%s'" % screen.title_text())
+			elif not str(_args["path_line"]) in summary:
+				_fail("the summary lacks the path: " + summary)
+			elif not "7" in summary:
+				_fail("the summary lacks the evidence count: " + summary)
+			elif not str(_args["team"]) in credits or not str(_args["author"]) in credits:
+				_fail("the credits lack the team or a sound author: " + credits)
+			elif screen.ending_text().strip_edges() == "":
+				_fail("no ending text")
+			elif _main.player.frozen == false:
+				_fail("the player can still walk behind the ending")
+			else:
+				screen.press("Play again")
+				_next()
+		3:
+			if _main.hud.story_open() and not screen.is_showing():
+				if _main.state.get("case_solved", true):
+					_fail("Play again did not start a fresh game")
+				elif _main.hud.story_button_text() != "Begin":
+					_fail("Play again did not lead to the opening panel")
+				else:
+					_pass()
+			elif _step_time > 8.0:
+				_fail("Play again did nothing")
+
+
+# The launcher.
+
+## Started its own server, played against it, then stops only that process.
+func _launcher() -> void:
+	if _step != 0:
+		return
+	var launcher: Launcher = _main.launcher
+	if not launcher.owns_server():
+		_fail("the launcher did not start its own server")
+		return
+	if _main.client.base_url != launcher.owned_url or launcher.owned_url.ends_with(":%d" % launcher.probe_port):
+		_fail("expected a fresh port, got %s" % _main.client.base_url)
+		return
+	if not str(_args.get("ai_text", "")) in _main.loading.ai_text():
+		_fail("the loading screen lacked the AI status: " + _main.loading.ai_text())
+		return
+	_next()
+	_stop_owned_server(launcher.pid)
+
+
+func _stop_owned_server(pid: int) -> void:
+	print("SERVER PID=%d" % pid)
+	await _main.launcher.stop()
+	if OS.is_process_running(pid):
+		_fail("the started server is still running")
+	elif _main.launcher.owns_server():
+		_fail("the launcher still thinks it owns a server")
+	else:
+		_pass()
+
+
+## A server was already running: it is used, and nothing is started.
+func _reuse() -> void:
+	var launcher: Launcher = _main.launcher
+	if launcher.pid != -1 or launcher.owns_server():
+		_fail("the launcher started a server although one was running")
+	elif not _main.client.base_url.ends_with(":%d" % launcher.probe_port):
+		_fail("the game is not using the running server: " + _main.client.base_url)
+	else:
+		_pass()
+
+
+## Starting failed: the loading screen explains it in plain words.
+func _launchfail() -> void:
+	if not _main.loading.error_visible():
+		if _main.hud.offline_visible():
+			_fail("showed the manual offline panel instead: " + _main.hud.offline_text())
+		return
+	var text: String = _main.loading.error_text()
+	if not str(_args["expect"]) in text:
+		_fail("the error lacks '%s': %s" % [_args["expect"], text])
+	elif _main.launcher.owns_server():
+		_fail("a server is still running after the failure")
+	else:
+		_pass()
 
 
 func _pass() -> void:

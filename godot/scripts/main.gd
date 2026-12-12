@@ -23,6 +23,11 @@ var player: Player
 var hud: Hud
 var atmosphere: Atmosphere
 var labels: WorldLabels
+var launcher: Launcher
+var loading: LoadingScreen
+var title: TitleScreen
+var ending: EndingScreen
+var notebook: NotebookScreen
 
 ## Counters read by the headless tests.
 var moves_sent := 0
@@ -35,6 +40,10 @@ var _refused_at := Vector2.ZERO
 var _focus: Node2D = null
 ## The objective and opening story from the server, for the Story button.
 var _story := ""
+## The last title screen reply, and the slow camera over the town behind it.
+var _title_data: Dictionary = {}
+var _title_camera: Camera2D
+var _title_time := 0.0
 
 
 func _ready() -> void:
@@ -71,37 +80,91 @@ func _ready() -> void:
 		_request("new_game_answer", "/new-game/answer", {"answer": answer}))
 	hud.quit_pressed.connect(quit_game)
 	get_tree().auto_accept_quit = false
-	hud.retry_pressed.connect(_start)
+	hud.retry_pressed.connect(boot)
 	hud.touch_setting_changed.connect(_save_touch_setting)
-	hud.brightness_changed.connect(func(value: float) -> void:
-		atmosphere.set_brightness(value)
-		_save_setting("display", "brightness", value))
-	hud.volume_changed.connect(func(value: float) -> void:
-		Atmosphere.set_volume(value)
-		_save_setting("audio", "volume", value))
-	hud.reduce_flashing_changed.connect(func(on: bool) -> void:
-		atmosphere.reduce_flashing = on
-		_save_setting("display", "reduce_flashing", on))
+	hud.brightness_changed.connect(_set_brightness)
+	hud.volume_changed.connect(_set_volume)
+	hud.reduce_flashing_changed.connect(_set_reduce_flashing)
+
+	title = TitleScreen.new()
+	title.name = "Title"
+	add_child(title)
+	title.continue_pressed.connect(func() -> void: _request("continue", "/continue", {}))
+	title.new_game_pressed.connect(_title_new_game)
+	title.new_game_answered.connect(func(answer: String) -> void:
+		_request("new_game_answer", "/new-game/answer", {"answer": answer}))
+	title.quit_pressed.connect(quit_game)
+	title.touch_setting_changed.connect(_save_touch_setting)
+	title.brightness_changed.connect(_set_brightness)
+	title.volume_changed.connect(_set_volume)
+	title.reduce_flashing_changed.connect(_set_reduce_flashing)
+	title.python_path_changed.connect(func(path: String) -> void:
+		if path != launcher.python_path:
+			launcher.save_python_path(path))
+	notebook = NotebookScreen.new()
+	notebook.name = "Notebook"
+	add_child(notebook)
+	hud.notebook_pressed.connect(func() -> void:
+		if not _blocked() or notebook.is_open():
+			notebook.toggle())
+
+	ending = EndingScreen.new()
+	ending.name = "Ending"
+	add_child(ending)
+	ending.play_again_pressed.connect(func() -> void: _request("play_again", "/new-game", {}))
+	ending.back_to_title_pressed.connect(func() -> void:
+		ending.hide_ending()
+		show_title())
+	ending.closed.connect(func() -> void:
+		if not title.is_showing():
+			hud.visible = true
+			labels.visible = true)
+
+	_title_camera = Camera2D.new()
+	_title_camera.name = "TitleCamera"
+	_title_camera.zoom = Vector2(2.2, 2.2)
+	var limits := world.bounds_pixels()
+	_title_camera.limit_left = int(limits.position.x)
+	_title_camera.limit_top = int(limits.position.y)
+	_title_camera.limit_right = int(limits.end.x)
+	_title_camera.limit_bottom = int(limits.end.y)
+	world.add_child(_title_camera)
 	_load_settings()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--portraits="):
 			hud.portrait_dir = arg.trim_prefix("--portraits=")
 
 	client = BridgeClient.new()
-	client.base_url = _server_url()
 	add_child(client)
 	client.replied.connect(_on_replied)
 	client.unreachable.connect(_on_unreachable)
-	_start()
+
+	loading = LoadingScreen.new()
+	loading.name = "Loading"
+	add_child(loading)
+	loading.retry_pressed.connect(func(python: String) -> void:
+		if python.strip_edges() != launcher.python_path:
+			launcher.save_python_path(python)
+		boot())
+	loading.quit_pressed.connect(quit_game)
+	launcher = Launcher.new()
+	launcher.name = "Launcher"
+	add_child(launcher)
+	launcher.progress.connect(loading.set_progress)
+	launcher.launched.connect(_on_launched)
+	launcher.failed.connect(_on_launch_failed)
+	boot()
 
 
 func _exit_tree() -> void:
 	Art.release()
 
 
-## Close the game: let the sounds stop first, so nothing is left playing.
+## Close the game: let the sounds stop first, so nothing is left playing, and
+## stop the server only if this game started it.
 func quit_game() -> void:
 	atmosphere.silence()
+	await launcher.stop()
 	await get_tree().create_timer(0.15).timeout
 	get_tree().quit()
 
@@ -111,26 +174,84 @@ func _notification(what: int) -> void:
 		quit_game()
 
 
-func _server_url() -> String:
-	# Run with "-- --port=NNNN" to use another port, as with python server.py --port NNNN.
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--port="):
-			return "http://127.0.0.1:%d" % int(arg.trim_prefix("--port="))
-	return BridgeClient.DEFAULT_URL
-
-
-func _start() -> void:
+## Find the Python server, or start it, then begin. Run with "-- --port=NNNN"
+## to use a server started by hand on another port.
+func boot() -> void:
 	hud.hide_offline()
-	hud.set_status("Connecting…")
+	hud.set_status("Starting…")
+	# The game's buttons appear once play begins.
+	hud.visible = false
+	loading.show_waiting()
+	launcher.start()
+
+
+func _on_launched(url: String, ai: bool, _owned: bool) -> void:
+	client.base_url = url
+	loading.show_ai(ai)
+	show_title()
+
+
+## The title screen, over the town as the server describes it.
+func show_title() -> void:
 	_pending = {}
-	_request("intro", "/intro", {}, true)
+	_request("title", "/title", {}, true)
+
+
+func _title_new_game() -> void:
+	if _title_data.get("save_exists", false):
+		# The server asks first, and keeps the old save as a backup.
+		_request("title_new_game", "/new-game", {})
+	else:
+		_request("intro", "/intro", {}, true)
+
+
+func _enter_title(data: Dictionary) -> void:
+	_title_data = data
+	hud.close_dialogue()
+	hud.close_story()
+	notebook.close()
+	hud.set_paused(false)
+	hud.visible = false
+	labels.visible = false
+	player.visible = false
+	_title_time = 0.0
+	_title_camera.global_position = player.global_position
+	_title_camera.make_current()
+	title.set_settings(hud.touch_controls(), hud.settings()["brightness"], hud.settings()["volume"],
+		hud.settings()["reduce_flashing"], launcher.python_path)
+	title.show_title(data)
+
+
+func _leave_title() -> void:
+	if not title.is_showing():
+		return
+	title.hide_title()
+	hud.visible = true
+	labels.visible = true
+	player.visible = true
+	for child in player.get_children():
+		if child is Camera2D:
+			child.make_current()
+			child.reset_smoothing()
+
+
+func _on_launch_failed(kind: String, message: String, details: String) -> void:
+	if kind == "no_server":
+		# Starting a server is off (tests, or run by hand): ask for it to be started.
+		loading.hide_screen()
+		hud.visible = true
+		hud.show_offline(message)
+		hud.set_status("Not connected")
+		return
+	hud.set_status("Not connected")
+	loading.show_failure(kind, message, details, launcher.python_path)
 
 
 # Walking between places.
 
 func _physics_process(_delta: float) -> void:
 	player.frozen = _blocked()
-	if state.is_empty() or hud.offline_visible():
+	if state.is_empty() or hud.offline_visible() or title.is_showing():
 		hud.set_prompt("")
 		return
 	var here: String = state["location"]["id"]
@@ -162,7 +283,8 @@ func _refuse_move(target: String) -> void:
 
 func _blocked() -> bool:
 	return (not _pending.is_empty() or state.is_empty() or hud.dialogue_open or hud.is_paused()
-		or hud.offline_visible() or hud.notebook_open() or hud.ending_open() or hud.story_open())
+		or hud.offline_visible() or notebook.is_open() or ending.is_showing() or hud.story_open()
+		or loading.is_showing() or title.is_showing())
 
 
 # Using people and spots.
@@ -216,6 +338,8 @@ func _request(kind: String, path: String, body: Dictionary, is_get: bool = false
 		_pending = extra.duplicate()
 		_pending["kind"] = kind
 		hud.set_busy(true)
+		title.set_busy(true)
+		ending.set_busy(true)
 	return sent
 
 
@@ -223,6 +347,8 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 	var pending := _pending
 	_pending = {}
 	hud.set_busy(false)
+	title.set_busy(false)
+	ending.set_busy(false)
 	var kind: String = pending.get("kind", "")
 	if not ok:
 		hud.show_message(str(data.get("error", "The game refused that request.")), ERROR_COLOR)
@@ -233,6 +359,8 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 
 	var text: String = str(data.get("text", ""))
 	if data.get("new_game", false):
+		notebook.forget_seen()
+		ending.hide_ending()
 		hud.set_paused(false)
 		hud.close_dialogue()
 		_apply_state(data["state"], true)
@@ -242,10 +370,30 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 
 	var was_solved: bool = state.get("case_solved", false)
 	match kind:
-		"intro":
+		"title":
+			_hide_loading()
+			_apply_state(data["state"], true)
+			_enter_title(data)
+			return
+		"intro", "continue":
+			_hide_loading()
 			_apply_state(data["state"], true)
 			_show_opening(data)
 			_describe_place()
+			if state.has("ending"):
+				# A solved game opens on its ending screen.
+				_show_ending()
+			return
+		"play_again":
+			# Play again is the answer: start over (the old save is kept as a backup).
+			_apply_state(data["state"], false)
+			if state.get("awaiting", null) == "new_game":
+				_request("new_game_answer", "/new-game/answer", {"answer": "yes"})
+			return
+		"title_new_game":
+			_apply_state(data["state"], false)
+			if state.get("awaiting", null) == "new_game":
+				title.ask_new_game(text)
 			return
 		"move":
 			_apply_state(data["state"], false)
@@ -269,32 +417,63 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 			_apply_state(data["state"], false)
 			hud.set_confirming_new_game(state.get("awaiting", null) == "new_game")
 			if kind == "new_game_answer":
+				if title.is_showing():
+					title.close_confirm()
 				hud.show_message(text)
 		_:
 			_apply_state(data["state"], false)
 			hud.show_message(text)
-	if state.get("case_solved", false) and not was_solved:
-		hud.close_dialogue()
-		hud.show_ending(text)
+	if state.get("case_solved", false) and not was_solved and state.has("ending"):
+		_show_ending()
+
+
+func _show_ending() -> void:
+	hud.close_dialogue()
+	hud.close_story()
+	hud.visible = false
+	labels.visible = false
+	ending.show_ending(state["ending"])
 
 
 ## The opening (or where a saved game resumes), from the server, in the centred panel.
 func _show_opening(data: Dictionary) -> void:
+	_leave_title()
 	_story = str(data.get("story", ""))
 	var resumed: bool = data.get("resumed", false)
 	hud.show_story(str(data.get("opening", data.get("text", ""))), "Close" if resumed else "Begin")
 
 
 func _process(delta: float) -> void:
-	if not state.is_empty():
+	if title.is_showing():
+		# A slow drift over the town, behind the title.
+		_title_time += delta
+		var here := world.spawn_point(str(state.get("location", {}).get("id", "")))
+		_title_camera.global_position = here + Vector2(sin(_title_time * 0.06) * 140.0, -20.0 + cos(_title_time * 0.045) * 36.0)
+	elif not state.is_empty():
 		labels.update_labels(world, player.feet(), _focus, delta)
+
+
+## Keep the AI status readable for a moment, then show the game.
+func _hide_loading() -> void:
+	if not loading.is_showing():
+		return
+	await get_tree().create_timer(0.8).timeout
+	loading.hide_screen()
 
 
 func _on_unreachable(message: String) -> void:
 	_pending = {}
 	hud.set_busy(false)
 	hud.close_dialogue()
-	hud.show_offline(message)
+	loading.hide_screen()
+	_leave_title()
+	hud.visible = true
+	if launcher.launching_allowed:
+		# Retry starts the server again; its last lines say why it stopped.
+		var tail := "\n".join(launcher.lines.slice(-6))
+		hud.show_offline("The NEBULA server stopped answering.", false, tail)
+	else:
+		hud.show_offline(message)
 	hud.set_status("Not connected")
 
 
@@ -308,7 +487,7 @@ func _apply_state(new_state: Dictionary, respawn: bool) -> void:
 	world.set_people(state.get("characters", []), state.get("missing_person", null))
 	world.set_spots(state.get("locations", []))
 	world.set_signs(state.get("locations", []))
-	hud.set_notebook(str(state.get("objective", "")), state.get("notebook", []))
+	notebook.set_entries(str(state.get("objective", "")), state.get("notebook", []))
 	hud.set_area(str(state["location"]["name"]))
 	var here: String = state["location"]["id"]
 	if respawn or world.area_at(player.feet()) != here:
@@ -336,6 +515,8 @@ func _show_status() -> void:
 # Keys, settings.
 
 func _unhandled_input(event: InputEvent) -> void:
+	if loading.is_showing() or title.is_showing() or ending.is_showing():
+		return
 	if hud.story_open():
 		if (event.is_action_pressed("ui_accept") or event.is_action_pressed("interact")
 				or event.is_action_pressed("pause")):
@@ -345,8 +526,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		if hud.dialogue_open:
 			hud.close_dialogue()
-		elif hud.notebook_open():
-			hud.close_notebook()
 		else:
 			hud.set_paused(not hud.is_paused())
 		get_viewport().set_input_as_handled()
@@ -357,7 +536,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		interact()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("notebook"):
-		hud.toggle_notebook()
+		notebook.open()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("hint"):
 		ask_hint()
@@ -397,6 +576,24 @@ func _load_settings() -> void:
 	atmosphere.set_brightness(brightness)
 	atmosphere.reduce_flashing = reduce_flashing
 	Atmosphere.set_volume(volume)
+
+
+func _set_brightness(value: float) -> void:
+	atmosphere.set_brightness(value)
+	hud.set_settings(value, hud.settings()["volume"], hud.settings()["reduce_flashing"])
+	_save_setting("display", "brightness", value)
+
+
+func _set_volume(value: float) -> void:
+	Atmosphere.set_volume(value)
+	hud.set_settings(hud.settings()["brightness"], value, hud.settings()["reduce_flashing"])
+	_save_setting("audio", "volume", value)
+
+
+func _set_reduce_flashing(on: bool) -> void:
+	atmosphere.reduce_flashing = on
+	hud.set_settings(hud.settings()["brightness"], hud.settings()["volume"], on)
+	_save_setting("display", "reduce_flashing", on)
 
 
 func _save_touch_setting(enabled: bool) -> void:

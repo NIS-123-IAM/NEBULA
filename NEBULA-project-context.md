@@ -102,6 +102,7 @@ Stage 1 scope stays small: these three locations, three characters and one myste
 - **Milestone 3.2 (implemented, under verification):** character-specific knowledge and memory.
 - **Milestone 3.3 (done, 312 tests):** the Lumen story from NEBULA-story.md, playable to the end without the AI. The Old Relay Station opens by Path A (Orin confesses when confronted while the player holds 3 of 4 pieces of evidence) or Path B (Mara names it when told about the signal); finding Voss shows the ending for that path. NPCs answer in character with AI lines built from their own memories, which Python validates against secret term lists before they are shown, falling back to designer lines. Also: name and verb typo handling, "where is everyone", and tiered designer hints. Save schema v4.
 - **Godot G1 (done):** Python bridge and the first playable Godot screen. `server.py` serves the game as a local JSON service on 127.0.0.1 (state, clicks, typed input, new game) through the same validated session as the terminal; Godot in `godot/` is a walkable top-down Lumen on a storm night (art drawn in code, with 2D lights, rain, fog, lightning and CC0 sounds; brightness, volume and "reduce flashing" settings; optional character portraits; name labels over spots and people, with used spots marked done from /state; place signs at entrances; the opening story in a centred panel that the Story button reopens): walking into the next place sends a move that Python validates, storm debris blocks the ridge until /state opens the Old Relay Station, people and objects are used with E (or touch controls), and a dialogue box sends typed lines and shown evidence to one character. Godot is presentation only. One game process per save.
+- **Godot G3 (done): a complete game shell.** One-click start: pressing F5 in Godot uses a running NEBULA server or starts `server.py` itself (hidden, on a free loopback port, with `--save-path` and `--exit-with-stdin`), shows "Waking up Lumen…" with the AI status, explains failures in plain words (Python missing, save locked, server stopped), and on quit stops only the server it started. A title screen over stormy Lumen (Continue only when a save exists, New Game with the server's question and a backup, Settings, Quit; mouse, keyboard and touch). An ending screen with the ending, a summary from Python (path, evidence found of 7, actions taken) and credits (Corelight Games, the CC0 sounds), with Play again and Back to title. A paper notebook with Clues and Statements (who said them) and "new" marks. New endpoints: `/hello`, `/title`, `/continue`; the state gains `ending` and notebook `kind`/`source`. Python still owns all text and numbers.
 
 ### Fix first
 **Milestone 3.2 verification findings**
@@ -124,7 +125,8 @@ Stage 1 scope stays small: these three locations, three characters and one myste
 
 ### Stage 1: 2D game in Godot
 - ~~Bring the core into Godot: port it, or connect to it as a local service.~~ Done in G1: Godot connects to the Python core as a local service.
-- Movement and exploring with normal controls; a typing box only for NPC conversation.
+- ~~Movement and exploring with normal controls; a typing box only for NPC conversation.~~ Done in G1.
+- ~~A game shell someone else can start without a terminal.~~ Done in G3 (bundling Python and Ollama is a later packaging step).
 - Playtest with a few people; watch where they get stuck or bored.
 
 ### Stage 2: 3D multiplayer RPG (decide details after 2D works)
