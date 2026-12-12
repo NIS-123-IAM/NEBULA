@@ -32,6 +32,10 @@ discover clues without selecting a predefined mission path.
   holds its endpoints. `game/save_lock.py` lets only one game process use the save.
   The Godot game starts it by itself (`godot/scripts/launcher.gd`).
 - `game/credits.py` holds the credits shown on the ending screen.
+- `game/ai/runtime.py` starts and checks the local AI a playtest build requires
+  (`server.py --require-ai`).
+- `tools/build_b1.py` builds the Windows playtest zip and installer
+  (`installer/nebula.iss`, `tools/HOW-TO-PLAY.txt`); `licenses/` holds the licenses it ships.
 - `godot/` is the Godot 4 project for the walkable 2D screen. It is presentation only:
   it draws what the Python server sends and sends what the player does. Its storm-night
   art is drawn in code (shapes, gradients, shaders) with CC0 sounds; see `godot/ASSETS.md`.
@@ -67,6 +71,58 @@ Enter actions such as `look around`, `go to the clinic`, `talk to Sami`, or
 follows connected routes; for example, reach the clinic before traveling to the
 observatory.
 
+## Playtest build for friends (Windows)
+
+A friend gets one zip (or one installer), with nothing else to install:
+
+```sh
+python tools/build_b1.py          # dist/NEBULA/, dist/NEBULA-b1-windows.zip, dist/NEBULA-Setup.exe
+```
+
+It needs Godot 4.8 with its export templates (pass `--godot PATH` for the console
+build, or set `NEBULA_GODOT`) and, for the installer, Inno Setup 6 (`--iscc PATH`;
+`--no-installer` skips it). It downloads the official Windows embeddable Python and the
+official standalone Ollama once into `build-cache/`, checking their SHA-256 against the
+values pinned in the script, exports the game with the "Windows Desktop" preset, and
+assembles:
+
+```
+NEBULA/
+  NEBULA.exe          the exported Godot game
+  app/                server.py, main.py, game/, config/
+  runtime/python/     embeddable Python (its ._pth file adds ..\..\app)
+  runtime/ollama/     standalone Ollama
+  licenses/           Llama 3.2 license and NOTICE, Ollama, Python, Godot
+  HOW-TO-PLAY.txt     for players: system needs, first launch, controls, feedback
+```
+
+`build-cache/` and `dist/` are git-ignored: no zip, runtime or model is committed.
+Fill in the feedback line in `tools/HOW-TO-PLAY.txt` before sending a build.
+
+**In a build the local AI is required.** `NEBULA.exe` always starts its own server,
+with the bundled Python, `--save-path %APPDATA%\NEBULA\saves\game_state.json` and
+`--require-ai`. The server (`game/ai/runtime.py`) reuses an Ollama already running on
+`127.0.0.1:11434` only if it already has `llama3.2:3b`; otherwise it starts the build's
+own Ollama hidden, on a free loopback port, with its models in
+`%LOCALAPPDATA%\NEBULA\models` (never the player's own Ollama models), inside a
+Windows job object so it ends with the server. On first launch the model manager
+downloads the model (about 2 GB) with a progress bar on the loading screen. If Ollama
+can't start, the model can't be downloaded, or the PC fails the RAM or disk checks, the
+loading screen blocks with what to do and Retry. The per-line safety fallback stays: an
+AI line that fails validation is still replaced by the designer line. Running from the
+editor, the terminal game and the tests keep simple mode when Ollama is missing.
+
+Saves and settings live in the per-user folders, so a newer build keeps them. The
+installer (`installer/nebula.iss`) installs per user without admin rights into
+`%LOCALAPPDATA%\Programs\NEBULA`, adds a Start menu entry and an optional desktop
+shortcut, shows the licenses, and registers an uninstaller that removes the game files
+and asks separately before deleting the save and settings and the downloaded AI model.
+The build is not signed, so Windows SmartScreen may warn ("More info", then "Run anyway").
+
+NEBULA is **Built with Llama**: Llama 3.2 is licensed under the Llama 3.2 Community
+License, Copyright © Meta Platforms, Inc. All Rights Reserved. The license, its notice
+file and the other licenses are in `licenses/`.
+
 ## Play in Godot
 
 You need Python 3 and Godot 4.8. Ollama is optional: without it, characters answer
@@ -96,7 +152,8 @@ start Godot with `-- --port=N` (for example `Godot.exe --path godot -- --port=N`
 elsewhere). To use another Python, set its full path under Settings on the title screen
 (or on the error screen, if Python isn't found). It is kept in Godot's user settings
 (`user://settings.cfg`, key `launcher/python`), as is `launcher/project` for the folder
-that holds `server.py` (by default, the folder above `godot/`).
+that holds `server.py` (by default, the folder above `godot/`). Godot's user folder is
+`%APPDATA%\NEBULA` (a custom user folder), so settings and notebook marks live there.
 
 **If it doesn't start**, the game says why instead of crashing:
 
