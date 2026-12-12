@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from game.content import CHARACTERS, LOCATIONS, OBJECTIVE, OPENING
+from game.content import CHARACTERS, GAME_TITLE, LOCATIONS, OBJECTIVE, OPENING
 from game.models import GameState
 from game.session import HELP_TEXT
 from game.state import new_game_state
@@ -36,7 +36,7 @@ def opening_text(state: GameState, resumed: bool) -> str:
 
 def start_text(state: GameState, resumed: bool) -> str:
     """The text shown when a game starts or resumes."""
-    lines = ["", "NEBULA: Lumen", "", OBJECTIVE]
+    lines = ["", GAME_TITLE, "", OBJECTIVE]
     if resumed:
         lines.append(f"You resume your search in {LOCATIONS[state.player_location]['name']}.")
     else:

@@ -17,9 +17,10 @@ import zlib
 from pathlib import Path
 
 from game.bridge import BridgeServer, GameBridge
-from game.content import CHARACTERS, LOCATIONS, OBJECTIVE, OPENING
+from game.content import CHARACTERS, GAME_TITLE, LOCATIONS, OBJECTIVE, OPENING
 from game.engine import CASE_SOLVED_REPLY, process_action
 from game.save_lock import ALREADY_RUNNING, SaveLock
+from game.session import NEW_GAME_QUESTION
 from game.state import new_game_state
 from game.state_store import save_game
 from game.story import unlock_path
@@ -141,14 +142,19 @@ class GodotScreenTests(unittest.TestCase):
         cls.import_output = result.stdout + result.stderr
 
     def scenario(self, name: str, state=None, resumed: bool = False, launch: bool = False,
-                 **options: str) -> GameBridge:
+                 saved: bool = False, **options: str) -> GameBridge:
         """Run one smoke.gd scenario against a real server; return its bridge.
 
         launch: let the launcher start a server (on an unused temporary save) if
-        it found none; otherwise starting one is off.
+        it found none; otherwise starting one is off. saved: write the state to
+        the temporary save first, so there is a game to continue. The files left
+        in the save folder are kept in self.save_files.
         """
         with tempfile.TemporaryDirectory() as temp_dir:
-            bridge = GameBridge(state or new_game_state(), Path(temp_dir) / "game_state.json", resumed=resumed)
+            state = state or new_game_state()
+            if saved:
+                save_game(state, Path(temp_dir) / "game_state.json")
+            bridge = GameBridge(state, Path(temp_dir) / "game_state.json", resumed=resumed or saved)
             server = BridgeServer("127.0.0.1", 0, bridge)
             thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
             thread.start()
@@ -162,6 +168,7 @@ class GodotScreenTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
             self.assertFalse(unused.parent.exists(), "the launcher started a server")
+            self.save_files = sorted(p.name for p in Path(temp_dir).iterdir() if p.is_file())
         output = result.stdout + result.stderr
         self.assertIn("SMOKE OK", output, output)
         self.assertEqual(result.returncode, 0, output)
@@ -274,6 +281,31 @@ class GodotScreenTests(unittest.TestCase):
         resume = f"You resume your search in {LOCATIONS[START]['name']}."
         self.scenario("story", resumed=True, expect=resume, button="Close", story=OPENING)
         self.assertIn(OPENING, story)
+
+    # Part G3-B: the title screen.
+
+    def test_title_without_a_save_offers_only_a_new_game(self) -> None:
+        self.scenario("title", title=GAME_TITLE, **{"continue": "false", "choose": "New Game"},
+                      expect=OPENING, button="Begin")
+
+    def test_title_buttons_answer_a_tap(self) -> None:
+        self.scenario("title", title=GAME_TITLE, **{"continue": "false", "choose": "New Game"},
+                      expect=OPENING, button="Begin", touch="true")
+
+    def test_title_continue_resumes_the_saved_game(self) -> None:
+        state = played("go to clinic")
+        resume = f"You resume your search in {LOCATIONS['clinic']['name']}."
+        bridge = self.scenario("title", state, saved=True, title=GAME_TITLE,
+                               **{"continue": "true", "choose": "Continue"}, expect=resume, button="Close")
+        self.assertEqual(bridge.state.player_location, "clinic")
+        self.assertEqual(self.save_files, ["game_state.json"])
+
+    def test_title_new_game_asks_first_and_keeps_a_backup(self) -> None:
+        bridge = self.scenario("title", played("go to clinic"), saved=True, title=GAME_TITLE,
+                               **{"continue": "true", "choose": "New Game"}, question=NEW_GAME_QUESTION,
+                               expect=OPENING, button="Begin")
+        self.assertEqual(bridge.state.player_location, START)
+        self.assertEqual(len([n for n in self.save_files if n.startswith("game_state_")]), 1, self.save_files)
 
     # Part G3-A: the launcher.
 

@@ -8,7 +8,8 @@ extends SceneTree
 ## (a hidden place, an item to show) are passed in by the Python test.
 ##
 ## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
-## atmosphere, portraits, glance, labels, story, launcher, reuse, launchfail.
+## atmosphere, portraits, glance, labels, story, launcher, reuse, launchfail,
+## title.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -54,6 +55,14 @@ func _physics_process(delta: float) -> bool:
 		return true
 	if _main.state.is_empty() or _main.loading.is_showing():
 		_step_time = 0.0
+		return false
+	if scenario == "title":
+		_title()
+		return false
+	if _main.title.is_showing():
+		# Every other scenario starts past the title: Continue if there is a save.
+		_step_time = 0.0
+		_main.title.press("Continue" if _main.title.continue_shown() else "New Game")
 		return false
 	if scenario != "story" and _main.hud.story_open():
 		# Every other scenario starts once the opening panel is read.
@@ -535,6 +544,87 @@ func _key(code: Key) -> void:
 		event.keycode = code
 		event.pressed = pressed
 		Input.parse_input_event(event)
+
+
+# The title screen.
+
+## Args: continue=true|false (whether a save exists), choose=Continue|New Game,
+## expect (text of the panel that follows), button, question (the server's
+## new-game question, when a save exists and New Game is chosen), touch=true
+## (choose with a tap instead of Enter).
+func _title() -> void:
+	var title: TitleScreen = _main.title
+	var wants_continue: bool = _args.get("continue", "false") == "true"
+	match _step:
+		0:
+			if not title.is_showing():
+				_fail("no title screen after loading")
+			elif title.title_text() != str(_args["title"]):
+				_fail("the title reads '%s'" % title.title_text())
+			elif title.continue_shown() != wants_continue:
+				_fail("Continue shown: %s, save exists: %s" % [title.continue_shown(), wants_continue])
+			elif _main.player.visible or _main.hud.visible or _main.labels.visible:
+				_fail("the player, HUD or labels show behind the title")
+			elif _main.hud.story_open():
+				_fail("the opening panel opened before a choice")
+			elif title.focused_button() != ("Continue" if wants_continue else "New Game"):
+				_fail("the first button is not focused: '%s'" % title.focused_button())
+			else:
+				_mark_position = _main.player.global_position
+				_key(KEY_DOWN)
+				_next()
+		1:
+			var expected_after_down := "New Game" if wants_continue else "Settings"
+			if title.focused_button() != expected_after_down:
+				_fail("Down focused '%s', not %s" % [title.focused_button(), expected_after_down])
+				return
+			_key(KEY_UP)
+			_next()
+		2:
+			if title.focused_button() != ("Continue" if wants_continue else "New Game"):
+				_fail("Up went to '%s'" % title.focused_button())
+			elif _main.player.global_position != _mark_position or _main.moves_sent != 0:
+				_fail("the arrows moved the player behind the title")
+			else:
+				# Choose with the keyboard: move to the button, then Enter.
+				if _args["choose"] == "New Game" and wants_continue:
+					_key(KEY_DOWN)
+				_next()
+		3:
+			if title.focused_button() != _args["choose"]:
+				_fail("expected focus on %s, got '%s'" % [_args["choose"], title.focused_button()])
+				return
+			if _args.get("touch", "") == "true":
+				title.tap(_args["choose"])
+			else:
+				_key(KEY_ENTER)
+			_next()
+		4:
+			if title.confirm_open():
+				if not str(_args.get("question", "")) in title.confirm_text() or not _args.has("question"):
+					_fail("unexpected question: " + title.confirm_text())
+				else:
+					title.press("Yes")
+					_next()
+			elif _main.hud.story_open():
+				_next()
+			elif _step_time > 5.0:
+				_fail("nothing happened after choosing " + _args["choose"])
+		5:
+			if not _main.hud.story_open():
+				if _step_time > 5.0:
+					_fail("no opening panel")
+				return
+			if title.is_showing():
+				_fail("the title is still showing")
+			elif not str(_args["expect"]) in _main.hud.story_text():
+				_fail("the panel says: " + _main.hud.story_text())
+			elif _main.hud.story_button_text() != str(_args["button"]):
+				_fail("the panel button is " + _main.hud.story_button_text())
+			elif not _main.player.visible or not _main.hud.visible:
+				_fail("the player or HUD did not come back")
+			else:
+				_pass()
 
 
 # The launcher.

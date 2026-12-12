@@ -330,6 +330,10 @@ func set_touch_controls(enabled: bool) -> void:
 	_touch_toggle.set_pressed_no_signal(enabled)
 
 
+func touch_controls() -> bool:
+	return _touch.visible
+
+
 ## Show saved display and sound settings in the menu, without reporting them back.
 func set_settings(brightness: float, volume: float, reduce_flashing: bool) -> void:
 	_brightness.set_value_no_signal(brightness)

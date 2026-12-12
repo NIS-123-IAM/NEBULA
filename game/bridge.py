@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from game.ai.manager import AIManager
-from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, OBJECTIVE
+from game.content import CHARACTERS, GAME_TITLE, LOCATIONS, MISSING_PERSON, OBJECTIVE
 from game.engine import InvalidClick, item_display_name, show_items
 from game.frontend import opening_text, start_new_game, start_text, story_text
 from game.knowledge import CLUE_IDS
@@ -122,6 +122,30 @@ class GameBridge:
     def hello(self) -> dict[str, Any]:
         """Who is answering, and whether the local AI is on; nothing about the game."""
         return {"server": SERVER_NAME, "ai": self.session.ai_manager is not None}
+
+    def title(self) -> dict[str, Any]:
+        """What a title screen shows: the game's name and whether a save can be continued."""
+        save_exists = self.save_path.exists()
+        return {
+            "title": GAME_TITLE,
+            "save_exists": save_exists,
+            "place": LOCATIONS[self.state.player_location]["name"] if save_exists else None,
+            "case_solved": case_solved(self.state),
+            "ai": self.session.ai_manager is not None,
+            "state": self.view(),
+        }
+
+    def resume(self) -> dict[str, Any]:
+        """Continue the saved game: where the search resumes, for the centred panel."""
+        if not self.save_path.exists():
+            raise BridgeError(409, "There is no saved game to continue.")
+        return {
+            "text": start_text(self.state, resumed=True),
+            "opening": opening_text(self.state, resumed=True),
+            "story": story_text(),
+            "resumed": True,
+            "state": self.view(),
+        }
 
     def intro(self) -> dict[str, Any]:
         return {
@@ -329,6 +353,8 @@ class _Handler(BaseHTTPRequestHandler):
             ("GET", "/hello"): bridge.hello,
             ("GET", "/state"): lambda: {"state": bridge.view()},
             ("GET", "/intro"): bridge.intro,
+            ("GET", "/title"): bridge.title,
+            ("POST", "/continue"): bridge.resume,
             ("POST", "/action"): lambda: bridge.click(
                 body.get("kind"), body.get("target"), body.get("via", "click")
             ),

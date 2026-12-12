@@ -4,6 +4,8 @@ NEBULA-story.md is the source of truth. Every story line, trigger and location
 here is data taken from it; game code reads this module and never hardcodes story.
 """
 
+GAME_TITLE = "NEBULA: Lumen"
+
 OBJECTIVE = "Find Dr. Elian Voss, the scientist who vanished from the town."
 
 OPENING = (

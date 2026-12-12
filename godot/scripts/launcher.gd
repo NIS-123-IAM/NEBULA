@@ -139,14 +139,14 @@ func _launch() -> void:
 		return
 	var python := find_python()
 	if python == "":
-		failed.emit("python_missing", "", python_path)
+		failed.emit("python_missing", "", "")
 		return
 	var args := PackedStringArray([server, "--port", "0", "--exit-with-stdin"])
 	if save_path != "":
 		args.append_array(["--save-path", save_path])
 	var info := OS.execute_with_pipe(python, args, false)
 	if info.is_empty():
-		failed.emit("python_missing", "", python)
+		failed.emit("python_missing", "", "")
 		return
 	pid = int(info["pid"])
 	_stdio = info["stdio"]
@@ -202,9 +202,7 @@ func _process(delta: float) -> void:
 			_quiet_for = 0.0 if got_out or got_err else _quiet_for + delta
 			if _quiet_for > QUIET_TIMEOUT:
 				_waiting_for_ready = false
-				var tail := "\n".join(lines)
-				stop()
-				failed.emit("timeout", "", tail)
+				_fail_after_exit("timeout", "", "\n".join(lines))
 		return
 	# The process has ended: read what is left, then report it if it never got ready.
 	_drain("stdio", _stdio)
@@ -265,13 +263,19 @@ func _take_line(line: String) -> void:
 			owned_url = "http://127.0.0.1:%d" % int(data.get("port", 0))
 			launched.emit(owned_url, bool(data.get("ai", false)), true)
 		else:
-			failed.emit(str(data.get("kind", "exited")), str(data.get("message", "")), "\n".join(lines))
+			_fail_after_exit(str(data.get("kind", "exited")), str(data.get("message", "")), "\n".join(lines))
 		return
 	lines.append(line)
 	if lines.size() > KEEP_LINES:
 		lines.pop_front()
 	if _waiting_for_ready:
 		progress.emit(line)
+
+
+## Report a failure once the server process has gone, so nothing is left running.
+func _fail_after_exit(kind: String, message: String, details: String) -> void:
+	await stop()
+	failed.emit(kind, message, details)
 
 
 ## Stop the server started here, and only that one. Waits briefly for it to exit.
