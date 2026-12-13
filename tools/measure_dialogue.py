@@ -80,9 +80,26 @@ def similarity_report(lines: list[str], examples: list[str]) -> dict:
     }
 
 
+class ProposalLog:
+    """Passes dialogue requests to the real AI and keeps every line it proposed."""
+
+    def __init__(self, ai: AIManager) -> None:
+        self.ai = ai
+        self.lines: list[str] = []
+
+    def reply(self, request):
+        result = self.ai.reply(request)
+        self.lines.append(result.line)
+        return result
+
+    def interpret(self, request):
+        return self.ai.interpret(request)
+
+
 def measure(ai: AIManager, lines=PLAYER_LINES) -> dict:
     outcomes = []
     real_character_line = engine.character_line
+    ai = ProposalLog(ai)
 
     def recording(raw_text, character_id, state, ai_manager):
         outcome = real_character_line(raw_text, character_id, state, ai_manager)
@@ -102,7 +119,7 @@ def measure(ai: AIManager, lines=PLAYER_LINES) -> dict:
                 bridge.talk(character_id, "Hello.")  # the statement
                 rows = []
                 for text in lines:
-                    before = len(outcomes)
+                    before, proposed = len(outcomes), len(ai.lines)
                     reply = bridge.talk(character_id, text)["text"]
                     made = outcomes[before:]
                     if made:
@@ -112,7 +129,10 @@ def measure(ai: AIManager, lines=PLAYER_LINES) -> dict:
                     else:
                         source, reason = "story", None
                         line = reply.split("\n\nHint:")[0]
-                    rows.append({"said": text, "reply": line, "source": source, "reason": reason})
+                    rows.append({
+                        "said": text, "reply": line, "source": source, "reason": reason,
+                        "proposals": ai.lines[proposed:],
+                    })
             replies = Counter(row["reply"] for row in rows)
             spoken = [row["reply"] for row in rows if row["source"] != "story"]
             report[character_id] = {
@@ -121,6 +141,7 @@ def measure(ai: AIManager, lines=PLAYER_LINES) -> dict:
                 "designer": sum(row["source"] == "designer" for row in rows),
                 "story": sum(row["source"] == "story" for row in rows),
                 "blocked": Counter(row["reason"] for row in rows if row["reason"]).most_common(),
+                "retried": sum(len(row["proposals"]) > 1 for row in rows),
                 "distinct": len(replies),
                 **similarity_report(spoken, list(character["lines"])),
                 "rows": rows,
@@ -142,7 +163,7 @@ def main(argv=None) -> None:
         print(f"{data['name']}: {data['ai']} AI, {data['designer']} designer, {data['story']} story "
               f"of {total}; {data['distinct']} distinct; exact repeats {data['exact_repeats']}, "
               f"near-repeat pairs {data['near_repeat_pairs']} ({data['lines_in_a_near_repeat']} lines), "
-              f"copied example lines {data['copied_example_lines']}")
+              f"copied example lines {data['copied_example_lines']}, asked again {data['retried']}")
         for text, count in data["top_openings"]:
             print(f"    opening x{count}: {text}...")
         for reason, count in data["blocked"]:

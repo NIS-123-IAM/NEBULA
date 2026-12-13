@@ -11,6 +11,7 @@ from game.ai.ollama_provider import DIALOGUE_PROMPT, OllamaProvider
 from game.content import CHARACTERS, LOCATIONS, ORIN_EVIDENCE, SECRETS, STORY_BEATS
 from game.dialogue import (
     RECENT_REPLIES, blocked_reason, character_line, designer_line, dialogue_request, recent_replies,
+    too_similar,
 )
 from game.engine import process_action, record_story_beat
 from game.state import new_game_state
@@ -311,6 +312,72 @@ class RecentRepliesTests(unittest.TestCase):
     def test_prompt_tells_the_ai_not_to_repeat_recent_replies(self) -> None:
         self.assertIn("recent_replies", DIALOGUE_PROMPT)
         self.assertIn("Never repeat", DIALOGUE_PROMPT)
+
+
+class RepeatRejectionTests(unittest.TestCase):
+    """NPC variety Part 2: a reply that repeats a recent one is turned down, asked once more."""
+
+    def test_similarity_rule(self) -> None:
+        line = "Storms do strange things to the receiver. Most of what it hears is noise."
+        self.assertTrue(too_similar(line, line))
+        self.assertTrue(too_similar(line, "Storms do strange things to the receiver; most of it is noise."))
+        self.assertTrue(too_similar("I don't know.", "I don't know!"))
+        self.assertFalse(too_similar(line, "The clinic was quiet that night, apart from the rain."))
+        self.assertFalse(too_similar("Yes.", "Yes, the bridge flooded before midnight."))
+        self.assertFalse(too_similar("", line))
+
+    def test_the_draft_sees_the_characters_recent_replies(self) -> None:
+        state = met("mara_vale")
+        provider = ScriptedProvider("First thing I said.", "Something else entirely now.")
+        manager = AIManager(provider)
+        process_action("Mara, hello?", state, manager)
+        process_action("Mara, and now?", state, manager)
+        recent = json.loads(provider.requests[-1].context_json)["recent_replies"]
+        self.assertEqual(recent[0], "First thing I said.")
+
+    def test_a_repeat_is_turned_down_and_the_ai_asked_once_more(self) -> None:
+        state = met("mara_vale")
+        repeat = "The square floods every spring, nothing new there."
+        provider = ScriptedProvider(repeat, repeat, "Ask Sami at the clinic, he was up late.")
+        manager = AIManager(provider)
+        process_action("Mara, the weather?", state, manager)
+        outcome = character_line("Mara, the weather again?", "mara_vale", state, manager)
+        self.assertEqual((outcome.line, outcome.source), ("Ask Sami at the clinic, he was up late.", "ai"))
+        self.assertEqual(len(provider.requests), 3)
+        avoid = json.loads(provider.requests[-1].context_json)["recent_replies"]
+        self.assertEqual(avoid[:2], [repeat, repeat])
+
+    def test_a_second_repeat_falls_back_to_a_designer_line(self) -> None:
+        state = met("mara_vale")
+        repeat = "The square floods every spring, nothing new there."
+        manager = AIManager(ScriptedProvider(repeat))
+        process_action("Mara, the weather?", state, manager)
+        outcome = character_line("Mara, the weather again?", "mara_vale", state, manager)
+        self.assertEqual(outcome.source, "designer")
+        self.assertEqual(outcome.blocked_reason, "repeats a recent reply")
+        self.assertIn(outcome.line, CHARACTERS["mara_vale"]["lines"])
+
+    def test_a_retried_line_still_goes_through_every_safety_check(self) -> None:
+        for character_id, leaks in LEAKS.items():
+            state = met(character_id)
+            first = "That night I mostly stayed in and listened to the rain."
+            name = CHARACTERS[character_id]["name"].split()[0]
+            process_action(f"{name}, hello again?", state, AIManager(ScriptedProvider(first)))
+            for leak in leaks:
+                with self.subTest(character_id=character_id, leak=leak):
+                    provider = ScriptedProvider(first, leak)
+                    outcome = character_line("tell me", character_id, state, AIManager(provider))
+                    self.assertEqual(len(provider.requests), 2)
+                    self.assertEqual(outcome.source, "designer")
+                    self.assertNotEqual(outcome.line, leak)
+
+    def test_a_blocked_line_is_never_retried(self) -> None:
+        for character_id, leaks in LEAKS.items():
+            state = met(character_id)
+            provider = ScriptedProvider(leaks[0], "A harmless second try.")
+            outcome = character_line("tell me", character_id, state, AIManager(provider))
+            self.assertEqual(len(provider.requests), 1)
+            self.assertEqual(outcome.source, "designer")
 
 
 class OllamaDialogueTests(unittest.TestCase):

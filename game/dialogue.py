@@ -9,6 +9,7 @@ knowledge comes only from story logic in the engine.
 import json
 import re
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from game.ai.contracts import AIUnavailableError, DialogueReply, DialogueRequest
 from game.ai.manager import AIManager
@@ -20,6 +21,8 @@ from game.story import beat_happened, is_location_open, open_locations
 MAX_LINE_LENGTH = 280
 # How many of a character's own latest replies the AI sees, so it can say something new.
 RECENT_REPLIES = 4
+# A reply this close to one of the character's recent replies is turned down.
+SIMILARITY_LIMIT = 0.7
 
 # Ways of saying "I don't know"; with a character's known topic they contradict a fact.
 _DENIALS = (
@@ -189,18 +192,58 @@ def designer_line(character_id: str, state: GameState) -> str:
     return lines[conversations % len(lines)]
 
 
+def _words(text: str) -> list[str]:
+    return _normalize(text).split()
+
+
+def too_similar(line: str, other: str) -> bool:
+    """Two lines that say nearly the same thing: most of their words are shared."""
+    first, second = _words(line), _words(other)
+    if not first or not second:
+        return False
+    if first == second or SequenceMatcher(None, first, second).ratio() >= SIMILARITY_LIMIT:
+        return True
+    shorter = min(set(first), set(second), key=len)
+    # Very short lines ("Yes.") share words with almost anything; compare them by order only.
+    return len(shorter) >= 4 and len(set(first) & set(second)) / len(shorter) >= SIMILARITY_LIMIT
+
+
+def repeats_recent(line: str, character_id: str, state: GameState) -> str | None:
+    """The recent reply of this character that the line repeats, if any."""
+    return next((recent for recent in recent_replies(state, character_id) if too_similar(line, recent)), None)
+
+
+def _ai_line(
+    raw_text: str, character_id: str, state: GameState, ai_manager: AIManager, avoid: tuple[str, ...]
+) -> tuple[DialogueReply, str | None]:
+    """One AI proposal, cleaned, and why the safety checks refuse it (None if it passes)."""
+    reply = ai_manager.reply(dialogue_request(raw_text, character_id, state, avoid))
+    cleaned = DialogueReply(clean_line(reply.line, character_id), reply.shares)
+    return cleaned, blocked_reason(cleaned, character_id, state)
+
+
 def character_line(
     raw_text: str, character_id: str, state: GameState, ai_manager: AIManager | None
 ) -> DialogueOutcome:
-    """One validated line for the character: the AI's if it passes, else a designer line."""
+    """One validated line for the character: the AI's if it passes, else a designer line.
+
+    A line that repeats one of the character's recent replies is turned down and the
+    AI is asked once more, told which line to avoid; only then does a designer line
+    stand in. Every proposal goes through the same safety checks.
+    """
     if ai_manager is None or not callable(getattr(ai_manager, "reply", None)):
         return DialogueOutcome(designer_line(character_id, state), "designer")
     try:
-        reply = ai_manager.reply(dialogue_request(raw_text, character_id, state))
+        cleaned, reason = _ai_line(raw_text, character_id, state, ai_manager, ())
+        if reason is not None:
+            return DialogueOutcome(unsure_line(character_id, state), "designer", reason)
+        if repeats_recent(cleaned.line, character_id, state) is None:
+            return DialogueOutcome(cleaned.line, "ai")
+        cleaned, reason = _ai_line(raw_text, character_id, state, ai_manager, (cleaned.line,))
     except AIUnavailableError:
         return DialogueOutcome(designer_line(character_id, state), "designer", "AI unavailable")
-    cleaned = DialogueReply(clean_line(reply.line, character_id), reply.shares)
-    reason = blocked_reason(cleaned, character_id, state)
     if reason is not None:
         return DialogueOutcome(unsure_line(character_id, state), "designer", reason)
+    if repeats_recent(cleaned.line, character_id, state) is not None:
+        return DialogueOutcome(designer_line(character_id, state), "designer", "repeats a recent reply")
     return DialogueOutcome(cleaned.line, "ai")
