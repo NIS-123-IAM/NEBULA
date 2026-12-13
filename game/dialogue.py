@@ -18,6 +18,8 @@ from game.state import character_memory_context
 from game.story import beat_happened, is_location_open, open_locations
 
 MAX_LINE_LENGTH = 280
+# How many of a character's own latest replies the AI sees, so it can say something new.
+RECENT_REPLIES = 4
 
 # Ways of saying "I don't know"; with a character's known topic they contradict a fact.
 _DENIALS = (
@@ -72,8 +74,29 @@ def unsure_line(character_id: str, state: GameState) -> str:
     return character.get("unsure_line") or designer_line(character_id, state)
 
 
-def dialogue_request(raw_text: str, character_id: str, state: GameState) -> DialogueRequest:
-    """Bounded context: this character only, never another's memory or the world state."""
+def recent_replies(state: GameState, character_id: str, limit: int = RECENT_REPLIES) -> list[str]:
+    """This character's own latest replies to the player, newest first, as they were shown."""
+    replies: list[str] = []
+    for record in reversed(state.action_history):
+        if not (record.accepted and record.kind == "talk" and record.target == character_id):
+            continue
+        for line in reversed(record.response.splitlines()):
+            line = clean_line(line, character_id)
+            if line and line not in replies:
+                replies.append(line)
+            if len(replies) >= limit:
+                return replies
+    return replies
+
+
+def dialogue_request(
+    raw_text: str, character_id: str, state: GameState, avoid: tuple[str, ...] = ()
+) -> DialogueRequest:
+    """Bounded context: this character only, never another's memory or the world state.
+
+    recent_replies holds the character's own latest lines (and any line just turned
+    down for repeating them), so the AI can say something new.
+    """
     character = CHARACTERS[character_id]
     memories = [
         {"knowledge_id": memory["knowledge_id"], "content": memory["content"], "how": memory["learning_method"]}
@@ -91,6 +114,7 @@ def dialogue_request(raw_text: str, character_id: str, state: GameState) -> Dial
         "missing_person": MISSING_PERSON["short_name"],
         "memories": memories,
         "example_lines": list(character["lines"]) if _lines_available(state, character_id) else [],
+        "recent_replies": [*avoid, *recent_replies(state, character_id)],
     }
     return DialogueRequest(
         character_id=character_id,

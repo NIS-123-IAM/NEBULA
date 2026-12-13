@@ -7,9 +7,11 @@ from unittest.mock import patch
 
 from game.ai.contracts import AIUnavailableError, DialogueReply, DialogueRequest
 from game.ai.manager import AIManager
-from game.ai.ollama_provider import OllamaProvider
+from game.ai.ollama_provider import DIALOGUE_PROMPT, OllamaProvider
 from game.content import CHARACTERS, LOCATIONS, ORIN_EVIDENCE, SECRETS, STORY_BEATS
-from game.dialogue import blocked_reason, character_line, designer_line, dialogue_request
+from game.dialogue import (
+    RECENT_REPLIES, blocked_reason, character_line, designer_line, dialogue_request, recent_replies,
+)
 from game.engine import process_action, record_story_beat
 from game.state import new_game_state
 from game.story import is_location_open
@@ -189,7 +191,8 @@ class BoundedContextTests(unittest.TestCase):
         self.assertEqual(request.player_text, text)
         self.assertNotIn(text, request.context_json)
         self.assertEqual(
-            set(context), {"character", "where", "facts", "missing_person", "memories", "example_lines"}
+            set(context),
+            {"character", "where", "facts", "missing_person", "memories", "example_lines", "recent_replies"},
         )
         orin_ids = {memory.knowledge_id for memory in state.character_memories.for_character("orin_bell")}
         self.assertEqual({memory["knowledge_id"] for memory in context["memories"]}, orin_ids)
@@ -271,6 +274,43 @@ class ConversationQuestionTests(unittest.TestCase):
         for line in CHARACTERS["sami_reed"]["lines"]:
             for phrase in CHARACTERS["sami_reed"]["never_says"]:
                 self.assertNotIn(phrase, line.lower())
+
+
+class RecentRepliesTests(unittest.TestCase):
+    """NPC variety Part 1: the AI sees the character's own latest replies."""
+
+    def test_recent_replies_are_this_characters_own_newest_first(self) -> None:
+        state = met("mara_vale")
+        lines = [f"Reply number {n}." for n in range(6)]
+        manager = AIManager(ScriptedProvider(*lines))
+        for _ in lines:
+            process_action("Mara, anything else?", state, manager)
+        self.assertEqual(recent_replies(state, "mara_vale"), lines[::-1][:RECENT_REPLIES])
+        self.assertEqual(recent_replies(state, "sami_reed"), [])
+
+    def test_other_characters_replies_are_never_included(self) -> None:
+        state = met("mara_vale")
+        process_action("Mara, hello again?", state, AIManager(ScriptedProvider("Mara's own words.")))
+        state.player_location = "clinic"
+        process_action("talk to sami", state)
+        process_action("Sami, hello again?", state, AIManager(ScriptedProvider("Sami's own words.")))
+        self.assertIn("Sami's own words.", recent_replies(state, "sami_reed"))
+        self.assertNotIn("Mara's own words.", recent_replies(state, "sami_reed"))
+        self.assertNotIn("Sami's own words.", recent_replies(state, "mara_vale"))
+
+    def test_request_shows_recent_replies_and_any_line_to_avoid(self) -> None:
+        state = met("mara_vale")
+        process_action("Mara, how are you?", state, AIManager(ScriptedProvider("Tired, but fine.")))
+        context = json.loads(dialogue_request("hi", "mara_vale", state).context_json)
+        self.assertEqual(context["recent_replies"][0], "Tired, but fine.")
+        avoided = json.loads(
+            dialogue_request("hi", "mara_vale", state, avoid=("Tired, really.",)).context_json
+        )["recent_replies"]
+        self.assertEqual(avoided[:2], ["Tired, really.", "Tired, but fine."])
+
+    def test_prompt_tells_the_ai_not_to_repeat_recent_replies(self) -> None:
+        self.assertIn("recent_replies", DIALOGUE_PROMPT)
+        self.assertIn("Never repeat", DIALOGUE_PROMPT)
 
 
 class OllamaDialogueTests(unittest.TestCase):
