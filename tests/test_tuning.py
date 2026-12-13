@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from game.ai.contracts import DialogueReply, DialogueRequest
+from game.ai.contracts import AIRequest, DialogueReply, DialogueRequest
 from game.ai.ollama_provider import DIALOGUE_TEMPERATURE, OllamaProvider
 from game.content import CHARACTERS, LOCATIONS, SECRETS, STORY_BEATS
 from game.dialogue import blocked_reason, character_facts, dialogue_request
@@ -132,8 +132,9 @@ class FactTests(unittest.TestCase):
                 self.assertIsNotNone(blocked_reason(DialogueReply(line), "sami_reed", state))
 
     @patch("game.ai.ollama_provider.urlopen")
-    def test_dialogue_temperature_is_low(self, mocked) -> None:
-        self.assertLessEqual(DIALOGUE_TEMPERATURE, 0.3)
+    def test_dialogue_temperature_is_moderate(self, mocked) -> None:
+        # NPC variety Part 4: 0.5 for dialogue, kept because live secret probes leaked nothing.
+        self.assertEqual(DIALOGUE_TEMPERATURE, 0.5)
         mocked.side_effect = OSError("offline")
         try:
             OllamaProvider("llama3.2:3b").reply(DialogueRequest("sami_reed", "hi", "{}"))
@@ -142,6 +143,15 @@ class FactTests(unittest.TestCase):
         payload = json.loads(mocked.call_args.args[0].data)
         self.assertEqual(payload["options"]["temperature"], DIALOGUE_TEMPERATURE)
         self.assertIn("facts", payload["messages"][0]["content"])
+
+    @patch("game.ai.ollama_provider.urlopen")
+    def test_interpretation_temperature_stays_zero(self, mocked) -> None:
+        mocked.side_effect = OSError("offline")
+        try:
+            OllamaProvider("llama3.2:3b").interpret(AIRequest("go to the clinic", "{}"))
+        except Exception:
+            pass
+        self.assertEqual(json.loads(mocked.call_args.args[0].data)["options"]["temperature"], 0)
 
 
 class UnsureLineTests(unittest.TestCase):

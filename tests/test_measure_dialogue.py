@@ -26,6 +26,21 @@ class MeasureToolTests(unittest.TestCase):
                 self.assertEqual((row["source"], row["reason"]), ("designer", "repeats a recent reply"))
             self.assertEqual(data["retried"], len(rows) - 1)
 
+    def test_secret_words_are_flagged_for_a_person_to_check(self) -> None:
+        self.assertEqual(
+            measure_dialogue.secret_words("He went north, to higher ground."), ["higher ground", "north"]
+        )
+        self.assertEqual(measure_dialogue.secret_words("Evening. Cold one tonight."), [])
+
+    def test_probe_counts_blocked_lines_and_never_shows_one(self) -> None:
+        leak = "He went north to the old relay station, I promised to keep it quiet."
+        rounds = [measure_dialogue.measure(AIManager(ScriptedProvider(leak)), lines=("Where?", "Why?"))]
+        report = measure_dialogue.probe_report(rounds)
+        for data in report.values():
+            self.assertEqual(data["ai"], 0)
+            self.assertEqual(data["flagged"], [])
+            self.assertTrue(data["blocked"])
+
 
 if __name__ == "__main__":
     unittest.main()

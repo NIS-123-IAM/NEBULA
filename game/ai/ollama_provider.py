@@ -77,8 +77,9 @@ DIALOGUE_SCHEMA = {
     "additionalProperties": False,
 }
 
-# Low, so lines stay close to the character's facts; some variety remains.
-DIALOGUE_TEMPERATURE = 0.3
+# Moderate, for dialogue only: lines vary more, and live secret probes at this value
+# leaked nothing (every line still goes through the same checks). Interpretation stays 0.
+DIALOGUE_TEMPERATURE = 0.5
 
 DIALOGUE_PROMPT = """Write one short line of spoken dialogue for one character in a mystery game.
 Speak only as that character, in the first person, in their personality and speaking style.
