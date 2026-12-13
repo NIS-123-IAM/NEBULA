@@ -513,6 +513,7 @@ func _apply_state(new_state: Dictionary, respawn: bool) -> void:
 	world.set_spots(state.get("locations", []))
 	world.set_signs(state.get("locations", []))
 	notebook.set_entries(str(state.get("objective", "")), state.get("notebook", []))
+	hud.set_show_items(state.get("notebook", []))
 	hud.set_area(str(state["location"]["name"]))
 	var here: String = state["location"]["id"]
 	if respawn or world.area_at(player.feet()) != here:
