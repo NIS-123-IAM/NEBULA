@@ -82,16 +82,18 @@ def _conversations(state: GameState, character_id: str) -> int:
 def fresh_line(lines: tuple[str, ...], character_id: str, state: GameState) -> str:
     """The next line in rotation that the character hasn't just said.
 
-    Lines close to any recent reply are skipped; failing that, any line but the
-    very last reply; so a designer line never comes twice in a row.
+    A line not yet said in this game comes first; then one not close to any recent
+    reply; failing that, any line but the very last reply; so a designer line never
+    comes twice in a row.
     """
-    recent = recent_replies(state, character_id)
+    everything = recent_replies(state, character_id, limit=len(state.action_history) + 1)
     start = _conversations(state, character_id)
     order = [lines[(start + step) % len(lines)] for step in range(len(lines))]
-    for line in order:
-        if not any(too_similar(line, said) for said in recent):
-            return line
-    last = recent[0] if recent else None
+    for said in (everything, everything[:RECENT_REPLIES]):
+        for line in order:
+            if not any(too_similar(line, earlier) for earlier in said):
+                return line
+    last = everything[0] if everything else None
     return next((line for line in order if line != last), order[0])
 
 
@@ -121,8 +123,9 @@ def dialogue_request(
 ) -> DialogueRequest:
     """Bounded context: this character only, never another's memory or the world state.
 
-    recent_replies holds the character's own latest lines (and any line just turned
-    down for repeating them), so the AI can say something new.
+    already_said holds the character's own latest lines (and any line just turned
+    down for repeating them), so the AI can say something new. Live runs showed the
+    small model echoing lines under a neutral label, so the label says what it means.
     """
     character = CHARACTERS[character_id]
     memories = [
@@ -141,7 +144,7 @@ def dialogue_request(
         "missing_person": MISSING_PERSON["short_name"],
         "memories": memories,
         "example_lines": list(character["lines"]) if _lines_available(state, character_id) else [],
-        "recent_replies": [*avoid, *recent_replies(state, character_id)],
+        "already_said": [*avoid, *recent_replies(state, character_id)],
     }
     return DialogueRequest(
         character_id=character_id,

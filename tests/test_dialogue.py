@@ -193,7 +193,7 @@ class BoundedContextTests(unittest.TestCase):
         self.assertNotIn(text, request.context_json)
         self.assertEqual(
             set(context),
-            {"character", "where", "facts", "missing_person", "memories", "example_lines", "recent_replies"},
+            {"character", "where", "facts", "missing_person", "memories", "example_lines", "already_said"},
         )
         orin_ids = {memory.knowledge_id for memory in state.character_memories.for_character("orin_bell")}
         self.assertEqual({memory["knowledge_id"] for memory in context["memories"]}, orin_ids)
@@ -303,15 +303,15 @@ class RecentRepliesTests(unittest.TestCase):
         state = met("mara_vale")
         process_action("Mara, how are you?", state, AIManager(ScriptedProvider("Tired, but fine.")))
         context = json.loads(dialogue_request("hi", "mara_vale", state).context_json)
-        self.assertEqual(context["recent_replies"][0], "Tired, but fine.")
+        self.assertEqual(context["already_said"][0], "Tired, but fine.")
         avoided = json.loads(
             dialogue_request("hi", "mara_vale", state, avoid=("Tired, really.",)).context_json
-        )["recent_replies"]
+        )["already_said"]
         self.assertEqual(avoided[:2], ["Tired, really.", "Tired, but fine."])
 
     def test_prompt_tells_the_ai_not_to_repeat_recent_replies(self) -> None:
-        self.assertIn("recent_replies", DIALOGUE_PROMPT)
-        self.assertIn("Never repeat", DIALOGUE_PROMPT)
+        self.assertIn("already_said", DIALOGUE_PROMPT)
+        self.assertIn("must never be said again", DIALOGUE_PROMPT)
 
 
 class RepeatRejectionTests(unittest.TestCase):
@@ -332,7 +332,7 @@ class RepeatRejectionTests(unittest.TestCase):
         manager = AIManager(provider)
         process_action("Mara, hello?", state, manager)
         process_action("Mara, and now?", state, manager)
-        recent = json.loads(provider.requests[-1].context_json)["recent_replies"]
+        recent = json.loads(provider.requests[-1].context_json)["already_said"]
         self.assertEqual(recent[0], "First thing I said.")
 
     def test_a_repeat_is_turned_down_and_the_ai_asked_once_more(self) -> None:
@@ -344,7 +344,7 @@ class RepeatRejectionTests(unittest.TestCase):
         outcome = character_line("Mara, the weather again?", "mara_vale", state, manager)
         self.assertEqual((outcome.line, outcome.source), ("Ask Sami at the clinic, he was up late.", "ai"))
         self.assertEqual(len(provider.requests), 3)
-        avoid = json.loads(provider.requests[-1].context_json)["recent_replies"]
+        avoid = json.loads(provider.requests[-1].context_json)["already_said"]
         self.assertEqual(avoid[:2], [repeat, repeat])
 
     def test_a_second_repeat_falls_back_to_a_designer_line(self) -> None:
@@ -422,6 +422,19 @@ class FallbackVarietyTests(unittest.TestCase):
         lines = ("Facts first. Then we decide what to do.", "Bring me something solid.")
         process_action("Mara, now?", state, AIManager(ScriptedProvider("Facts first, then we decide what to do.")))
         self.assertEqual(fresh_line(lines, "mara_vale", state), lines[1])
+
+    def test_a_line_not_yet_said_in_the_game_comes_first(self) -> None:
+        state = met("mara_vale")
+        lines = ("Facts first.", "Bring me something solid.", "Voss kept odd hours.")
+        said = ["Facts first.", "Something new one.", "Something new two.", "Something new three.",
+                "Something new four.", "Something new five."]
+        manager = AIManager(ScriptedProvider(*said))
+        for n in range(len(said)):
+            process_action(f"Mara, {n}?", state, manager)
+        self.assertNotIn("Facts first.", recent_replies(state, "mara_vale"))  # beyond the last four
+        for shift in range(len(lines)):  # whichever line the rotation starts on
+            rotated = lines[shift:] + lines[:shift]
+            self.assertNotEqual(fresh_line(rotated, "mara_vale", state), "Facts first.")
 
     def test_with_every_line_said_recently_it_still_never_repeats_the_last(self) -> None:
         state = met("mara_vale")
