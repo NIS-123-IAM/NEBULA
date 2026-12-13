@@ -64,23 +64,23 @@ Orin is calm, friendly and helpful, and steers suspicion away from himself.
 
 ### Extra designer lines
 
-These lines give each character variety when the AI is off or its line is blocked. All of Sami's are true; Orin's are his cover story.
+These lines give each character variety when the AI is off or its line is blocked. All of Sami's are true; Orin's are his cover story. A character never says the same designer line twice in a row.
 
 | Character | Lines |
 | --- | --- |
-| Mara Vale | "Half the town lost power in that storm. I've been checking on people since dawn." / "If you find something, tell me. I can't organize a search on rumours." / "Sami's been on edge, but he's been on shift for two days straight." / "Dr. Voss wasn't one for small talk. Always had his head in his readings." |
-| Sami Reed | "Sorry, I... the equipment's been acting up since the storm." / "He came in at dusk. I remember that much. After that, the lights went." / "I didn't do anything to him. I just didn't see." / "Can we talk later? I need to check the back room." |
-| Orin Bell | "Storms do strange things to the receiver. Most of what it hears is noise." / "Elian loved a mystery. I hope he's just sheltering somewhere." / "Have you spoken to Sami? He was at the clinic all night." / "I'd help more if I could. The data simply isn't clear." |
+| Mara Vale | "Half the town lost power in that storm. I've been checking on people since dawn." / "If you find something, tell me. I can't organize a search on rumours." / "Sami's been on edge, but he's been on shift for two days straight." / "Dr. Voss wasn't one for small talk. Always had his head in his readings." / "Facts first. Then we decide what to do." / "I don't trade in gossip. Bring me something solid." / "Voss kept odd hours. Nobody thought much of it." |
+| Sami Reed | "Sorry, I... the equipment's been acting up since the storm." / "He came in at dusk. I remember that much. After that, the lights went." / "I didn't do anything to him. I just didn't see." / "Can we talk later? I need to check the back room." / "I've fixed that monitor three times today. It keeps flickering. Like everything else around here, I guess." / "People keep looking at me like I did something. I just work here. I fix things. That's all I do." / "Sorry, I keep looking at the back room. It's a habit. Don't read anything into it." |
+| Orin Bell | "Storms do strange things to the receiver. Most of what it hears is noise." / "Elian loved a mystery. I hope he's just sheltering somewhere." / "Have you spoken to Sami? He was at the clinic all night." / "I'd help more if I could. The data simply isn't clear." / "Do sit, if you like. It's a cold night to be out asking questions." / "I'm sure there's a sensible explanation. There usually is." / "The storm took out the road lights. I do hope everyone got home safely." |
 | Orin, confronted with 0 or 1 pieces of evidence | "I'm not sure what you're getting at. I've told you what I know." |
 | Orin, confronted with 2 pieces of evidence | (quieter) "That's... a coincidence. A lot of things happened that night." |
 
-When an AI-written line is blocked, the character says their "unsure" line instead:
+When an AI-written line is blocked, the character says one of their "unsure" lines instead, never the same one twice in a row:
 
-| Character | Unsure line |
+| Character | Unsure lines |
 | --- | --- |
-| Mara Vale | "I only deal in what I've seen." |
-| Sami Reed | "I... I don't know. I was in the back room." |
-| Orin Bell | "I'm afraid I can't help with that." |
+| Mara Vale | "I only deal in what I've seen." / "Can't help you there. I didn't see it." / "That's not something I know, and I won't guess." |
+| Sami Reed | "I... I don't know. I was in the back room." / "I'm not sure. Sorry. It was dark, and I was busy with the equipment." / "I really can't say. I wish I could, I... sorry." |
+| Orin Bell | "I'm afraid I can't help with that." / "That's rather outside what I know, I'm sorry." / "I wish I could tell you more. I'm afraid I can't." |
 
 ### Dr. Elian Voss
 

@@ -148,12 +148,14 @@ class UnsureLineTests(unittest.TestCase):
     def test_unsure_lines_come_from_the_story_file(self) -> None:
         story = STORY_FILE.read_text(encoding="utf-8")
         for character in CHARACTERS.values():
-            self.assertIn(f'"{character["unsure_line"]}"', story)
+            for line in character["unsure_lines"]:
+                self.assertIn(f'"{line}"', story)
 
     def test_unsure_lines_pass_their_own_validation(self) -> None:
         for character_id, character in CHARACTERS.items():
-            reply = DialogueReply(character["unsure_line"])
-            self.assertIsNone(blocked_reason(reply, character_id, new_game_state()))
+            for line in character["unsure_lines"]:
+                reply = DialogueReply(line)
+                self.assertIsNone(blocked_reason(reply, character_id, new_game_state()))
 
 
 class SamiThirdTalkTests(unittest.TestCase):

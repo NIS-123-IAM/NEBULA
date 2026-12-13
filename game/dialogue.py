@@ -71,10 +71,34 @@ def character_facts(state: GameState, character_id: str) -> list[str]:
     return facts
 
 
+def _conversations(state: GameState, character_id: str) -> int:
+    return sum(
+        1 for event in state.event_history.snapshot()
+        if event.event_type == "character_conversation"
+        and event.details.get("character_id") == character_id
+    )
+
+
+def fresh_line(lines: tuple[str, ...], character_id: str, state: GameState) -> str:
+    """The next line in rotation that the character hasn't just said.
+
+    Lines close to any recent reply are skipped; failing that, any line but the
+    very last reply; so a designer line never comes twice in a row.
+    """
+    recent = recent_replies(state, character_id)
+    start = _conversations(state, character_id)
+    order = [lines[(start + step) % len(lines)] for step in range(len(lines))]
+    for line in order:
+        if not any(too_similar(line, said) for said in recent):
+            return line
+    last = recent[0] if recent else None
+    return next((line for line in order if line != last), order[0])
+
+
 def unsure_line(character_id: str, state: GameState) -> str:
     """Said when an AI line is blocked: the character's own way of not knowing."""
-    character = CHARACTERS[character_id]
-    return character.get("unsure_line") or designer_line(character_id, state)
+    lines = CHARACTERS[character_id].get("unsure_lines")
+    return fresh_line(tuple(lines), character_id, state) if lines else designer_line(character_id, state)
 
 
 def recent_replies(state: GameState, character_id: str, limit: int = RECENT_REPLIES) -> list[str]:
@@ -179,17 +203,11 @@ def clean_line(line: str, character_id: str) -> str:
 
 
 def designer_line(character_id: str, state: GameState) -> str:
-    """A designer line from the story file, rotating with each conversation."""
+    """A designer line from the story file, rotating, never the one just said."""
     character = CHARACTERS[character_id]
     if not _lines_available(state, character_id):
         return f"{character['name']} has nothing more to add."
-    conversations = sum(
-        1 for event in state.event_history.snapshot()
-        if event.event_type == "character_conversation"
-        and event.details.get("character_id") == character_id
-    )
-    lines = character["lines"]
-    return lines[conversations % len(lines)]
+    return fresh_line(tuple(character["lines"]), character_id, state)
 
 
 def _words(text: str) -> list[str]:

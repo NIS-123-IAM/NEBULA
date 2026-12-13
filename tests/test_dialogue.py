@@ -11,7 +11,7 @@ from game.ai.ollama_provider import DIALOGUE_PROMPT, OllamaProvider
 from game.content import CHARACTERS, LOCATIONS, ORIN_EVIDENCE, SECRETS, STORY_BEATS
 from game.dialogue import (
     RECENT_REPLIES, blocked_reason, character_line, designer_line, dialogue_request, recent_replies,
-    too_similar,
+    fresh_line, too_similar,
 )
 from game.engine import process_action, record_story_beat
 from game.state import new_game_state
@@ -87,7 +87,7 @@ class ValidationTests(unittest.TestCase):
                     self.assertEqual(outcome.source, "designer")
                     self.assertIsNotNone(outcome.blocked_reason)
                     # Part G: a blocked line becomes the character's "unsure" line.
-                    self.assertEqual(outcome.line, CHARACTERS[character_id]["unsure_line"])
+                    self.assertIn(outcome.line, CHARACTERS[character_id]["unsure_lines"])
 
     def test_engine_shows_the_unsure_line_when_the_ai_line_leaks(self) -> None:
         state = met("orin_bell")
@@ -95,7 +95,7 @@ class ValidationTests(unittest.TestCase):
         record = process_action("Orin, where did he go?", state, manager)
         self.assertTrue(record.accepted)
         self.assertNotIn("north", record.response.lower())
-        self.assertEqual(record.response, CHARACTERS["orin_bell"]["unsure_line"])
+        self.assertIn(record.response, CHARACTERS["orin_bell"]["unsure_lines"])
 
     def test_a_safe_line_in_character_is_shown(self) -> None:
         state = met("sami_reed")
@@ -378,6 +378,71 @@ class RepeatRejectionTests(unittest.TestCase):
             outcome = character_line("tell me", character_id, state, AIManager(provider))
             self.assertEqual(len(provider.requests), 1)
             self.assertEqual(outcome.source, "designer")
+
+
+class FallbackVarietyTests(unittest.TestCase):
+    """NPC variety Part 3: a designer line never comes twice in a row."""
+
+    def spoken(self, state, character_id):
+        return [
+            record.response for record in state.action_history
+            if record.accepted and record.kind == "talk" and record.target == character_id
+        ]
+
+    def assert_never_twice_in_a_row(self, replies) -> None:
+        for before, after in zip(replies, replies[1:]):
+            self.assertNotEqual(before, after)
+
+    def test_without_ai_no_line_comes_twice_in_a_row(self) -> None:
+        for character_id, character in CHARACTERS.items():
+            with self.subTest(character_id=character_id):
+                state = met(character_id)
+                first = character["name"].split()[0]
+                for n in range(3 * len(character["lines"])):
+                    process_action(f"{first}, anything else{'?' * (n % 2 + 1)}", state)
+                self.assert_never_twice_in_a_row(self.spoken(state, character_id))
+
+    def test_blocked_ai_lines_never_bring_the_same_unsure_line_twice_in_a_row(self) -> None:
+        for character_id, leaks in LEAKS.items():
+            with self.subTest(character_id=character_id):
+                state = met(character_id)
+                manager = AIManager(ScriptedProvider(leaks[0]))
+                first = CHARACTERS[character_id]["name"].split()[0]
+                said = process_action(f"{first}, tell me?", state, manager).response
+                self.assertIn(said, CHARACTERS[character_id]["unsure_lines"])
+                outcome = character_line("tell me", character_id, state, manager)
+                self.assertIn(outcome.line, CHARACTERS[character_id]["unsure_lines"])
+                self.assertNotEqual(outcome.line, said)
+                for _ in range(6):
+                    process_action(f"{first}, tell me?", state, manager)
+                self.assert_never_twice_in_a_row(self.spoken(state, character_id))
+
+    def test_a_line_close_to_a_recent_reply_is_skipped(self) -> None:
+        state = met("mara_vale")
+        lines = ("Facts first. Then we decide what to do.", "Bring me something solid.")
+        process_action("Mara, now?", state, AIManager(ScriptedProvider("Facts first, then we decide what to do.")))
+        self.assertEqual(fresh_line(lines, "mara_vale", state), lines[1])
+
+    def test_with_every_line_said_recently_it_still_never_repeats_the_last(self) -> None:
+        state = met("mara_vale")
+        lines = ("Facts first.", "Bring me something solid.")
+        manager = AIManager(ScriptedProvider(*lines))
+        process_action("Mara, one?", state, manager)
+        process_action("Mara, two?", state, manager)
+        self.assertEqual(fresh_line(lines, "mara_vale", state), lines[0])
+
+    def test_every_designer_and_unsure_line_is_in_the_story_file_and_safe(self) -> None:
+        from pathlib import Path
+
+        story = (Path(__file__).resolve().parents[1] / "NEBULA-story.md").read_text(encoding="utf-8")
+        for character_id, character in CHARACTERS.items():
+            self.assertGreaterEqual(len(character["lines"]), 7)
+            self.assertGreaterEqual(len(character["unsure_lines"]), 3)
+            for line in (*character["lines"], *character["unsure_lines"]):
+                with self.subTest(character_id=character_id, line=line):
+                    self.assertIn(f'"{line}"', story)
+                    reply = DialogueReply(line)
+                    self.assertIsNone(blocked_reason(reply, character_id, met(character_id)))
 
 
 class OllamaDialogueTests(unittest.TestCase):
