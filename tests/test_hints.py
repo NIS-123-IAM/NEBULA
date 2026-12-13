@@ -62,6 +62,8 @@ class HintCommandTests(unittest.TestCase):
         shown = [hint_text(session.handle("hint")) for _ in range(4)]
         self.assertEqual(shown, [*levels, levels[-1]])
         session.handle("investigate")
+        # Holding a clue but never having shown one, the teaching hint comes first, once.
+        self.assertEqual(hint_text(session.handle("hint")), STAGES["show_how"]["levels"][0])
         self.assertEqual(hint_text(session.handle("hint")), STAGES["no_suspect"]["levels"][0])
 
     def test_safety_net_follows_an_exhausted_stage(self) -> None:
@@ -72,6 +74,7 @@ class HintCommandTests(unittest.TestCase):
         process_action("look around", state)
         process_action("investigate", state)  # the signal: Path B needs it
         session = InputSession(state)
+        self.assertEqual(hint_text(session.handle("hint")), STAGES["show_how"]["levels"][0])
         for level in STAGES["orin_slip"]["levels"]:
             self.assertEqual(hint_text(session.handle("hint")), level)
         self.assertEqual(hint_text(session.handle("hint")), STAGES["find_location"]["levels"][0])
@@ -81,8 +84,8 @@ class HintCommandTests(unittest.TestCase):
         process_action("investigate", state)
         session = InputSession(state)
         levels = STAGES["no_suspect"]["levels"]
-        shown = [hint_text(session.handle("hint")) for _ in range(len(levels) + 1)]
-        self.assertEqual(shown, [*levels, levels[-1]])
+        shown = [hint_text(session.handle("hint")) for _ in range(len(levels) + 2)]
+        self.assertEqual(shown, [STAGES["show_how"]["levels"][0], *levels, levels[-1]])
 
     def test_hint_requests_and_typos_change_nothing(self) -> None:
         for text in ("hint", "Hint?", "give me a hint", "hnit", "hints"):
@@ -145,6 +148,71 @@ class AutoHintTests(unittest.TestCase):
             for text in ("help", "cancel", ""):
                 output = session.handle(text)
                 self.assertNotIn("Hint: ", output.text or "")
+
+
+class ShowHintTests(unittest.TestCase):
+    """Follow-up 3: a hint that teaches showing evidence, without naming what or to whom."""
+
+    TEXT = STAGES["show_how"]["levels"][0]
+
+    def test_no_teaching_hint_before_the_player_holds_a_clue(self) -> None:
+        session = InputSession(new_game_state())
+        for _ in range(4):
+            self.assertNotEqual(hint_text(session.handle("hint")), self.TEXT)
+
+    def test_it_appears_once_a_clue_is_held_and_nothing_was_shown(self) -> None:
+        state = new_game_state()
+        session = InputSession(state)
+        session.handle("investigate")
+        self.assertEqual(hint_text(session.handle("hint")), self.TEXT)
+
+    def test_it_also_comes_unasked_after_a_stretch_without_progress(self) -> None:
+        state = new_game_state()
+        session = InputSession(state)
+        session.handle("investigate")
+        outputs = [session.handle("look around") for _ in range(HINT_AFTER_INPUTS)]
+        self.assertEqual(hint_text(outputs[-1]), self.TEXT)
+
+    def test_it_comes_only_once_per_session_so_stage_hints_still_follow(self) -> None:
+        state = new_game_state()
+        session = InputSession(state)
+        session.handle("investigate")
+        shown = [hint_text(session.handle("hint")) for _ in range(6)]
+        self.assertEqual(shown.count(self.TEXT), 1)
+
+    def test_it_stops_once_the_player_has_shown_something(self) -> None:
+        for how in ("click", "typed show", "typed tell"):
+            with self.subTest(how=how):
+                state = new_game_state()
+                session = InputSession(state)
+                session.handle("investigate")
+                if how == "click":
+                    from game.engine import show_items
+
+                    session.handle_show("mara_vale", show_items(state)[0].knowledge_id)
+                elif how == "typed show":
+                    session.handle("show mara the notice")
+                else:
+                    session.handle("tell mara about the notice")
+                for fresh in (session, InputSession(state)):  # also after a reload
+                    shown = [hint_text(fresh.handle("hint")) for _ in range(5)]
+                    self.assertNotIn(self.TEXT, shown)
+
+    def test_it_names_no_clue_and_no_person(self) -> None:
+        from game.content import CHARACTERS
+
+        lowered = self.TEXT.lower()
+        for character in CHARACTERS.values():
+            for alias in (character["name"], *character["aliases"]):
+                self.assertNotIn(alias.lower(), lowered)
+        for word in ("notice", "log", "signal", "bell", "key"):
+            self.assertNotIn(word, lowered)
+        self.assertIn("Show button", self.TEXT)  # Godot
+        self.assertIn("type: show", self.TEXT)  # terminal
+
+    def test_it_comes_from_the_story_file(self) -> None:
+        story = (Path(__file__).resolve().parents[1] / "NEBULA-story.md").read_text(encoding="utf-8")
+        self.assertIn(f'"{self.TEXT}"', story)
 
 
 class HintSafetyTests(unittest.TestCase):

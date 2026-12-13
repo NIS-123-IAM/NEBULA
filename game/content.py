@@ -380,7 +380,19 @@ SECRETS = (
 # everything in its ``requires``. ``done_when`` lists
 # alternatives: knowing any of some labels, a beat having happened, or a place open.
 # Hints never say Orin is guilty and never say where Voss is.
+# A "teach" stage comes once per session, before the stage hint, while any of its
+# ``ready_when`` holds and none of its ``done_when`` does (story: teaching hint).
 HINTS = (
+    {
+        "id": "show_how",
+        "teach": True,
+        "ready_when": ({"holds_clue": True},),
+        "done_when": ({"shared_anything": True},),
+        "levels": (
+            "Found something? Talk to someone and show it to them with the Show button, "
+            "or type: show <person> <item>.",
+        ),
+    },
     {
         "id": "start",
         "done_when": ({"knows_any": ("square_notice", "clinic_log", "observatory_signal")},),

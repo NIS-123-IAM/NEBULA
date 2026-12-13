@@ -181,6 +181,12 @@ Hints come in three levels and only when the player is stuck, so they nudge with
 | Hasn't caught Orin's slip | "Who in Lumen records every signal?" | "Orin catalogs every signal. Can the source really be unclear?" | "Confront Orin with the bell, the torn log and the signal." |
 | Hasn't found the location | "Mara knows Lumen better than anyone." | "Tell Mara where the signal came from." | "Tell Mara about the observatory signal." |
 
+One designer hint teaches how to present evidence. It comes once, before the hint for the player's stage, when the player holds at least one clue but has never shown or told anything to anyone, and never again once they have. It names no clue and no person, so it gives nothing away, and it works in the Godot game and the terminal:
+
+| Teaching hint | Text |
+| --- | --- |
+| Showing evidence | "Found something? Talk to someone and show it to them with the Show button, or type: show <person> <item>." |
+
 Hints never name Orin as guilty and never reveal where Voss is. Designer hints come first; the AI director may add its own only after these run out, following the same rule.
 
 ## Ending
