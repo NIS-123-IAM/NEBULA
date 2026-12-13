@@ -68,6 +68,9 @@ def character_facts(state: GameState, character_id: str) -> list[str]:
     facts = list(character.get("facts", ()))
     if _lines_available(state, character_id):
         facts.extend(character.get("cover_facts", ()))
+    for beat_id, later in character.get("facts_after", {}).items():
+        if beat_happened(state, beat_id):
+            facts.extend(later)
     return facts
 
 
@@ -175,6 +178,11 @@ def blocked_reason(reply: DialogueReply, character_id: str, state: GameState) ->
     for phrase in CHARACTERS[character_id].get("never_says", ()):
         if _contains(text, phrase):
             return f"out of character: {phrase!r}"
+    for rule in CHARACTERS[character_id].get("unexplained", ()):
+        if any(_contains(text, term) for term in rule["topic"]):
+            for phrase in rule["explanations"]:
+                if _contains(text, phrase):
+                    return f"explains away {rule['id']}: {phrase!r}"
     topics = CHARACTERS[character_id].get("known_topics", ())
     if any(_contains(text, topic) for topic in topics) and any(_contains(text, d) for d in _DENIALS):
         return "denies something the character knows"

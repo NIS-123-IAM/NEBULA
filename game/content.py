@@ -176,6 +176,13 @@ CHARACTERS = {
             "You never lie about Dr. Voss. If you don't know something, you say you don't know.",
             "You are nervous and defensive, but everything you say is true.",
         ),
+        # Facts that hold once a story beat has happened (story: the bell, after his confession).
+        "facts_after": {
+            "sami_confession": (
+                "Near the front door you heard a small bell, like a key ring. You don't know "
+                "whose it was, and you never guess where the sound came from.",
+            ),
+        },
         # Sami never lies about Voss: he didn't see him leave, and tore nothing.
         "never_says": (
             "saw him leave", "saw him go", "saw him walk", "saw where", "i saw him",
@@ -186,6 +193,28 @@ CHARACTERS = {
             "he didn't leave", "he never left", "he was still here", "he stayed",
             # He was alone in the back room.
             "back room together", "he was with me", "with me in the back room",
+            # He never explains the bell away (story: the bell, after his confession).
+            "storage room keys", "storage keys", "keys to the storage", "keys on the counter",
+            "door chime", "doorbell", "door bell", "bell on the door", "door jingles",
+            "wind chime",
+        ),
+        # Explanations that are fine alone but explain the bell away when it is mentioned.
+        "unexplained": (
+            {
+                "id": "bell",
+                "topic": (
+                    "bell", "bells", "jingle", "jingled", "jingles", "jingling", "keys", "key ring",
+                    "keyring", "chime", "ringing", "rang", "rings",
+                ),
+                "explanations": (
+                    "just the storm", "was the storm", "from the storm", "the wind", "old building",
+                    "on the counter", "storage", "my keys", "my own keys", "clinic keys", "our keys",
+                    "spare keys", "must have been", "probably", "i think it was", "maybe it was",
+                    "could have been", "sounded like the", "its just", "it was just",
+                    # Found in live probing: he invented how the sound was made.
+                    "the counter", "falling", "fell", "dropped", "hitting", "onto a surface",
+                ),
+            },
         ),
     },
     "orin_bell": {

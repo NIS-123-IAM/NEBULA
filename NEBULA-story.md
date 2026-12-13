@@ -61,6 +61,7 @@ Sami looks guilty on purpose, but everything he says about Voss is true.
 - **When the torn log comes up:** visibly upset. "I didn't tear anything. I swear."
 - **His secret:** "The generator. I forgot to fill it. If the lights had been on, maybe someone would have seen what happened to him."
 - **Unlock:** he confesses when the player earns his trust (talks to him calmly three times) or confronts him with the torn log. After confessing, he adds: "I was in the back room the whole time. But I heard the front door. And a little bell, like keys."
+- **The bell, after his confession:** he heard a small bell, like a key ring, near the front door. He doesn't know whose it was, and he never guesses its source. He never explains it away as the storm, the wind, the door, a door chime, or the clinic's own keys. The bell is the player's clue to follow.
 
 ### Orin Bell (the hidden truth)
 

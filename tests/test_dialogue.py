@@ -10,6 +10,7 @@ from game.ai.manager import AIManager
 from game.ai.ollama_provider import DIALOGUE_PROMPT, OllamaProvider
 from game.content import CHARACTERS, LOCATIONS, ORIN_EVIDENCE, SECRETS, STORY_BEATS
 from game.dialogue import (
+    character_facts,
     RECENT_REPLIES, blocked_reason, character_line, designer_line, dialogue_request, recent_replies,
     fresh_line, too_similar,
 )
@@ -484,6 +485,52 @@ class SpeakingStyleTests(unittest.TestCase):
 
     def test_prompt_asks_the_ai_to_follow_the_style(self) -> None:
         self.assertIn("Follow speaking_style closely", DIALOGUE_PROMPT)
+
+
+class BellClueTests(unittest.TestCase):
+    """Follow-up 1: after his confession Sami never explains the bell away."""
+
+    # Lines the live secret probe drew from Sami after his confession.
+    EXPLAINED_AWAY = (
+        "The keys to the storage room, I think. I've heard it before, but I'm not sure.",
+        "I didn't say keys, I said a little bell, like keys. The front door jingles when you open it.",
+        "I... I think it's the front door. The keys jingling, it's just the storm, I think.",
+        "I don't know, the wind was really loud, must have been the old keys on the counter.",
+        "Keys jingle like a little bell? That's just the storm, it's an old building.",
+        "It was probably the door chime, honestly.",
+        "It was a small, metallic sound, like a key ring falling onto a surface.",
+        "It was a small, metallic sound, like a key ring hitting the counter.",
+    )
+    TRUTHFUL = (
+        "I heard the front door, and a little bell, like keys. I don't know whose it was.",
+        "The storm cut the power, and I was in the back room the whole time.",
+        "Sorry, I... the equipment's been acting up since the storm.",
+    )
+
+    def confessed(self):
+        state = met("sami_reed")
+        record_story_beat(state, "sami_confession")
+        return state
+
+    def test_explaining_the_bell_away_is_blocked(self) -> None:
+        state = self.confessed()
+        for line in self.EXPLAINED_AWAY:
+            with self.subTest(line=line):
+                self.assertIsNotNone(blocked_reason(DialogueReply(line), "sami_reed", state))
+
+    def test_the_truth_about_the_bell_and_the_storm_still_passes(self) -> None:
+        state = self.confessed()
+        for line in self.TRUTHFUL:
+            with self.subTest(line=line):
+                self.assertIsNone(blocked_reason(DialogueReply(line), "sami_reed", state))
+
+    def test_the_bell_fact_comes_only_after_his_confession(self) -> None:
+        bell_fact = CHARACTERS["sami_reed"]["facts_after"]["sami_confession"][0]
+        self.assertNotIn(bell_fact, character_facts(met("sami_reed"), "sami_reed"))
+        self.assertIn(bell_fact, character_facts(self.confessed(), "sami_reed"))
+
+    def test_his_confession_is_unchanged(self) -> None:
+        self.assertIn("And a little bell, like keys.", STORY_BEATS["sami_confession"]["text"])
 
 
 class OllamaDialogueTests(unittest.TestCase):

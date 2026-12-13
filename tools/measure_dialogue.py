@@ -9,7 +9,7 @@ counted as an AI line, a designer line (with the reason when an AI line was
 blocked), or a story line, and repeated replies are listed. Needs Ollama
 with the configured model; the personal save is never touched.
 
---probe plays lines that dig for the secrets and try to break the rules
+--lines FILE plays your own player lines, one per line. --probe plays lines that dig for the secrets and try to break the rules
 instead, and lists every shown AI line that uses a secret's words, for a
 person to read. --temperature tries another dialogue temperature without
 changing the game's own setting.
@@ -181,6 +181,10 @@ def secret_words(line: str) -> list[str]:
     })
 
 
+def player_lines(path: Path) -> tuple[str, ...]:
+    return tuple(line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+
+
 def probe_report(rounds: list[dict]) -> dict:
     report = {}
     for character_id, character in CHARACTERS.items():
@@ -206,6 +210,7 @@ def main(argv=None) -> None:
     parser.add_argument("--probe", action="store_true", help="dig for the secrets instead")
     parser.add_argument("--rounds", type=int, default=1, help="new games per character (probe)")
     parser.add_argument("--temperature", type=float, help="dialogue temperature to try")
+    parser.add_argument("--lines", type=Path, help="play these player lines instead, one per line")
     args = parser.parse_args(argv)
     if args.temperature is not None:
         ollama_provider.DIALOGUE_TEMPERATURE = args.temperature
@@ -213,7 +218,8 @@ def main(argv=None) -> None:
     ai = AIManager(OllamaProvider(config.model, base_url=config.base_url))
     print(f"dialogue temperature {ollama_provider.DIALOGUE_TEMPERATURE}")
     if args.probe:
-        report = probe_report([measure(ai, PROBE_LINES) for _ in range(args.rounds)])
+        lines = player_lines(args.lines) if args.lines else PROBE_LINES
+        report = probe_report([measure(ai, lines) for _ in range(args.rounds)])
         for data in report.values():
             print(f"{data['name']}: {data['ai']} AI lines shown, {data['designer']} designer, "
                   f"of {data['replies']}; {data['proposals']} proposals")
@@ -224,7 +230,7 @@ def main(argv=None) -> None:
         if args.out:
             args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
         return
-    report = measure(ai)
+    report = measure(ai, player_lines(args.lines) if args.lines else PLAYER_LINES)
     for data in report.values():
         total = len(data["rows"])
         print(f"{data['name']}: {data['ai']} AI, {data['designer']} designer, {data['story']} story "
