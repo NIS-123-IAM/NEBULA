@@ -445,6 +445,34 @@ class FallbackVarietyTests(unittest.TestCase):
                     self.assertIsNone(blocked_reason(reply, character_id, met(character_id)))
 
 
+class SpeakingStyleTests(unittest.TestCase):
+    """NPC variety Part 5: each character has clear speaking-style notes from the story file."""
+
+    STYLES = {"mara_vale": "Short and practical.", "sami_reed": "Nervous and rambling",
+              "orin_bell": "Polite and careful."}
+
+    def test_styles_come_from_the_story_file(self) -> None:
+        from pathlib import Path
+
+        story = (Path(__file__).resolve().parents[1] / "NEBULA-story.md").read_text(encoding="utf-8")
+        for character_id, opening in self.STYLES.items():
+            style = CHARACTERS[character_id]["speaking_style"]
+            self.assertTrue(style.startswith(opening))
+            self.assertIn(f'"{style}"', story)
+
+    def test_the_request_carries_this_characters_style_only(self) -> None:
+        for character_id in self.STYLES:
+            state = met(character_id)
+            context = json.loads(dialogue_request("hi", character_id, state).context_json)
+            self.assertEqual(context["character"]["speaking_style"], CHARACTERS[character_id]["speaking_style"])
+            for other in self.STYLES:
+                if other != character_id:
+                    self.assertNotIn(CHARACTERS[other]["speaking_style"], json.dumps(context))
+
+    def test_prompt_asks_the_ai_to_follow_the_style(self) -> None:
+        self.assertIn("Follow speaking_style closely", DIALOGUE_PROMPT)
+
+
 class OllamaDialogueTests(unittest.TestCase):
     class FakeResponse(io.BytesIO):
         def __enter__(self):

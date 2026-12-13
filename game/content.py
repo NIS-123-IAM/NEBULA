@@ -90,7 +90,12 @@ CHARACTERS = {
         "location": "town_square",
         "profile": "Practical and watchful; she organizes the town during emergencies.",
         "personality": "Calm, direct and practical; wants facts and never guesses about people.",
-        "speaking_style": "Short, matter-of-fact sentences. Sticks to what she has seen.",
+        # Story: speaking styles.
+        "speaking_style": (
+            "Short and practical. One or two brief sentences in plain words, no filler. States "
+            "what she has seen, asks for facts, or names the next practical step. Never rambles "
+            "or speculates."
+        ),
         "aliases": ("mara", "mara vale", "coordinator"),
         # Her opening line; talking to her records it as her statement.
         "dialogue": "Dr. Voss kept asking me about strange readings outside Lumen. I thought it was just his work.",
@@ -137,8 +142,9 @@ CHARACTERS = {
         "profile": "Patient and precise; Sami maintains the clinic's equipment.",
         "personality": "Patient and precise, but nervous and defensive right now. Never lies about Voss.",
         "speaking_style": (
-            "Defensive and a little rehearsed; avoids eye contact, fidgets with a wrench, "
-            "glances at the back room."
+            "Nervous and rambling, but within one or two sentences: anxious asides that trail "
+            "off, quick apologies, over-explains small things like the equipment or the storm, "
+            "and drifts back to the back room. Defensive when pressed, but never lies."
         ),
         "aliases": ("sami", "sami reed", "technician"),
         "dialogue": "I already told everyone. I don't remember him leaving.",
@@ -191,7 +197,11 @@ CHARACTERS = {
             "Calm, friendly and helpful on the surface; steers suspicion away from himself. "
             "Under pressure he gets quieter, not angrier."
         ),
-        "speaking_style": "Relaxed and polite, a little too quick to change the subject.",
+        "speaking_style": (
+            "Polite and careful. Courteous and a little formal, with gentle, measured phrasing. "
+            "Chooses each word with care, never says more than he must, steers the talk toward "
+            "Sami or the storm, and opens each line differently."
+        ),
         "aliases": ("orin", "orin bell", "observatory keeper"),
         "dialogue": "A signal came in around the time he vanished. The source is unclear, I'm afraid.",
         "lines": (

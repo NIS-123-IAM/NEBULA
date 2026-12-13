@@ -34,6 +34,16 @@ Each character speaks only from their own knowledge and never reveals what they 
 | Orin Bell | Observatory keeper, Hilltop Observatory | Curious and reserved; catalogs every signal | Everything: the signal's bearing, the trip north, where Voss is now. | All of it. He tore the log page and says the signal's source is "unclear". |
 | Dr. Elian Voss | Missing scientist, Old Relay Station | Driven and secretive about his work | The signal is "not from anywhere on Earth". | Found only at the end. |
 
+### Speaking styles
+
+Each character sounds different, in AI lines and designer lines alike. The AI director follows these notes for every line.
+
+| Character | Speaking style |
+| --- | --- |
+| Mara Vale | "Short and practical. One or two brief sentences in plain words, no filler. States what she has seen, asks for facts, or names the next practical step. Never rambles or speculates." |
+| Sami Reed | "Nervous and rambling, but within one or two sentences: anxious asides that trail off, quick apologies, over-explains small things like the equipment or the storm, and drifts back to the back room. Defensive when pressed, but never lies." |
+| Orin Bell | "Polite and careful. Courteous and a little formal, with gentle, measured phrasing. Chooses each word with care, never says more than he must, steers the talk toward Sami or the storm, and opens each line differently." |
+
 ### Mara Vale
 
 Mara is calm, direct and wants facts. She is the player's natural ally and the start of Path B.
