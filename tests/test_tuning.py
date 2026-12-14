@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from game.ai.contracts import DialogueReply, DialogueRequest
+from game.ai.contracts import AIRequest, DialogueReply, DialogueRequest
 from game.ai.ollama_provider import DIALOGUE_TEMPERATURE, OllamaProvider
 from game.content import CHARACTERS, LOCATIONS, SECRETS, STORY_BEATS
 from game.dialogue import blocked_reason, character_facts, dialogue_request
@@ -132,8 +132,9 @@ class FactTests(unittest.TestCase):
                 self.assertIsNotNone(blocked_reason(DialogueReply(line), "sami_reed", state))
 
     @patch("game.ai.ollama_provider.urlopen")
-    def test_dialogue_temperature_is_low(self, mocked) -> None:
-        self.assertLessEqual(DIALOGUE_TEMPERATURE, 0.3)
+    def test_dialogue_temperature_is_moderate(self, mocked) -> None:
+        # NPC variety Part 4: 0.5 for dialogue, kept because live secret probes leaked nothing.
+        self.assertEqual(DIALOGUE_TEMPERATURE, 0.5)
         mocked.side_effect = OSError("offline")
         try:
             OllamaProvider("llama3.2:3b").reply(DialogueRequest("sami_reed", "hi", "{}"))
@@ -143,17 +144,28 @@ class FactTests(unittest.TestCase):
         self.assertEqual(payload["options"]["temperature"], DIALOGUE_TEMPERATURE)
         self.assertIn("facts", payload["messages"][0]["content"])
 
+    @patch("game.ai.ollama_provider.urlopen")
+    def test_interpretation_temperature_stays_zero(self, mocked) -> None:
+        mocked.side_effect = OSError("offline")
+        try:
+            OllamaProvider("llama3.2:3b").interpret(AIRequest("go to the clinic", "{}"))
+        except Exception:
+            pass
+        self.assertEqual(json.loads(mocked.call_args.args[0].data)["options"]["temperature"], 0)
+
 
 class UnsureLineTests(unittest.TestCase):
     def test_unsure_lines_come_from_the_story_file(self) -> None:
         story = STORY_FILE.read_text(encoding="utf-8")
         for character in CHARACTERS.values():
-            self.assertIn(f'"{character["unsure_line"]}"', story)
+            for line in character["unsure_lines"]:
+                self.assertIn(f'"{line}"', story)
 
     def test_unsure_lines_pass_their_own_validation(self) -> None:
         for character_id, character in CHARACTERS.items():
-            reply = DialogueReply(character["unsure_line"])
-            self.assertIsNone(blocked_reason(reply, character_id, new_game_state()))
+            for line in character["unsure_lines"]:
+                reply = DialogueReply(line)
+                self.assertIsNone(blocked_reason(reply, character_id, new_game_state()))
 
 
 class SamiThirdTalkTests(unittest.TestCase):

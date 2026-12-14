@@ -34,6 +34,16 @@ Each character speaks only from their own knowledge and never reveals what they 
 | Orin Bell | Observatory keeper, Hilltop Observatory | Curious and reserved; catalogs every signal | Everything: the signal's bearing, the trip north, where Voss is now. | All of it. He tore the log page and says the signal's source is "unclear". |
 | Dr. Elian Voss | Missing scientist, Old Relay Station | Driven and secretive about his work | The signal is "not from anywhere on Earth". | Found only at the end. |
 
+### Speaking styles
+
+Each character sounds different, in AI lines and designer lines alike. The AI director follows these notes for every line.
+
+| Character | Speaking style |
+| --- | --- |
+| Mara Vale | "Short and practical. One or two brief sentences in plain words, no filler. States what she has seen, asks for facts, or names the next practical step. Never rambles or speculates." |
+| Sami Reed | "Nervous and rambling, but within one or two sentences: anxious asides that trail off, quick apologies, over-explains small things like the equipment or the storm, and drifts back to the back room. Defensive when pressed, but never lies." |
+| Orin Bell | "Polite and careful. Courteous and a little formal, with gentle, measured phrasing. Chooses each word with care, never says more than he must, steers the talk toward Sami or the storm, and opens each line differently." |
+
 ### Mara Vale
 
 Mara is calm, direct and wants facts. She is the player's natural ally and the start of Path B.
@@ -51,6 +61,7 @@ Sami looks guilty on purpose, but everything he says about Voss is true.
 - **When the torn log comes up:** visibly upset. "I didn't tear anything. I swear."
 - **His secret:** "The generator. I forgot to fill it. If the lights had been on, maybe someone would have seen what happened to him."
 - **Unlock:** he confesses when the player earns his trust (talks to him calmly three times) or confronts him with the torn log. After confessing, he adds: "I was in the back room the whole time. But I heard the front door. And a little bell, like keys."
+- **The bell, after his confession:** he heard a small bell, like a key ring, near the front door. He doesn't know whose it was, and he never guesses its source. He never explains it away as the storm, the wind, the door, a door chime, or the clinic's own keys. The bell is the player's clue to follow.
 
 ### Orin Bell (the hidden truth)
 
@@ -64,23 +75,23 @@ Orin is calm, friendly and helpful, and steers suspicion away from himself.
 
 ### Extra designer lines
 
-These lines give each character variety when the AI is off or its line is blocked. All of Sami's are true; Orin's are his cover story.
+These lines give each character variety when the AI is off or its line is blocked. All of Sami's are true; Orin's are his cover story. A character never says the same designer line twice in a row.
 
 | Character | Lines |
 | --- | --- |
-| Mara Vale | "Half the town lost power in that storm. I've been checking on people since dawn." / "If you find something, tell me. I can't organize a search on rumours." / "Sami's been on edge, but he's been on shift for two days straight." / "Dr. Voss wasn't one for small talk. Always had his head in his readings." |
-| Sami Reed | "Sorry, I... the equipment's been acting up since the storm." / "He came in at dusk. I remember that much. After that, the lights went." / "I didn't do anything to him. I just didn't see." / "Can we talk later? I need to check the back room." |
-| Orin Bell | "Storms do strange things to the receiver. Most of what it hears is noise." / "Elian loved a mystery. I hope he's just sheltering somewhere." / "Have you spoken to Sami? He was at the clinic all night." / "I'd help more if I could. The data simply isn't clear." |
+| Mara Vale | "Half the town lost power in that storm. I've been checking on people since dawn." / "If you find something, tell me. I can't organize a search on rumours." / "Sami's been on edge, but he's been on shift for two days straight." / "Dr. Voss wasn't one for small talk. Always had his head in his readings." / "Facts first. Then we decide what to do." / "I don't trade in gossip. Bring me something solid." / "Voss kept odd hours. Nobody thought much of it." |
+| Sami Reed | "Sorry, I... the equipment's been acting up since the storm." / "He came in at dusk. I remember that much. After that, the lights went." / "I didn't do anything to him. I just didn't see." / "Can we talk later? I need to check the back room." / "I've fixed that monitor three times today. It keeps flickering. Like everything else around here, I guess." / "People keep looking at me like I did something. I just work here. I fix things. That's all I do." / "Sorry, I keep looking at the back room. It's a habit. Don't read anything into it." |
+| Orin Bell | "Storms do strange things to the receiver. Most of what it hears is noise." / "Elian loved a mystery. I hope he's just sheltering somewhere." / "Have you spoken to Sami? He was at the clinic all night." / "I'd help more if I could. The data simply isn't clear." / "Do sit, if you like. It's a cold night to be out asking questions." / "I'm sure there's a sensible explanation. There usually is." / "The storm took out the road lights. I do hope everyone got home safely." |
 | Orin, confronted with 0 or 1 pieces of evidence | "I'm not sure what you're getting at. I've told you what I know." |
 | Orin, confronted with 2 pieces of evidence | (quieter) "That's... a coincidence. A lot of things happened that night." |
 
-When an AI-written line is blocked, the character says their "unsure" line instead:
+When an AI-written line is blocked, the character says one of their "unsure" lines instead, never the same one twice in a row:
 
-| Character | Unsure line |
+| Character | Unsure lines |
 | --- | --- |
-| Mara Vale | "I only deal in what I've seen." |
-| Sami Reed | "I... I don't know. I was in the back room." |
-| Orin Bell | "I'm afraid I can't help with that." |
+| Mara Vale | "I only deal in what I've seen." / "Can't help you there. I didn't see it." / "That's not something I know, and I won't guess." |
+| Sami Reed | "I... I don't know. I was in the back room." / "I'm not sure. Sorry. It was dark, and I was busy with the equipment." / "I really can't say. I wish I could, I... sorry." |
+| Orin Bell | "I'm afraid I can't help with that." / "That's rather outside what I know, I'm sorry." / "I wish I could tell you more. I'm afraid I can't." |
 
 ### Dr. Elian Voss
 
@@ -169,6 +180,12 @@ Hints come in three levels and only when the player is stuck, so they nudge with
 | Suspects Sami, stuck there | "Sami heard something that night." | "A small bell. Where have you seen one?" | "Look around the Hilltop Observatory." |
 | Hasn't caught Orin's slip | "Who in Lumen records every signal?" | "Orin catalogs every signal. Can the source really be unclear?" | "Confront Orin with the bell, the torn log and the signal." |
 | Hasn't found the location | "Mara knows Lumen better than anyone." | "Tell Mara where the signal came from." | "Tell Mara about the observatory signal." |
+
+One designer hint teaches how to present evidence. It comes once, before the hint for the player's stage, when the player holds at least one clue but has never shown or told anything to anyone, and never again once they have. It names no clue and no person, so it gives nothing away, and it works in the Godot game and the terminal:
+
+| Teaching hint | Text |
+| --- | --- |
+| Showing evidence | "Found something? Talk to someone and show it to them with the Show button, or type: show <person> <item>." |
 
 Hints never name Orin as guilty and never reveal where Voss is. Designer hints come first; the AI director may add its own only after these run out, following the same rule.
 

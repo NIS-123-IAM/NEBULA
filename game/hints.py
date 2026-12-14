@@ -5,6 +5,7 @@ long the player has gone without progress, live only in this session (not saved)
 """
 
 from game.content import HINT_AFTER_INPUTS, HINTS, LOCATIONS, MISSING_PERSON
+from game.engine import show_items
 from game.models import GameState
 from game.story import beat_happened, case_solved, is_location_open, open_connections
 
@@ -24,7 +25,18 @@ def _player_knows_label(state: GameState, label: str) -> bool:
     )
 
 
+def _shared_anything(state: GameState) -> bool:
+    return any(
+        event.event_type == "information_shared" and event.details.get("speaker_id") == "player"
+        for event in state.event_history.snapshot()
+    )
+
+
 def _condition_met(state: GameState, condition: dict) -> bool:
+    if "holds_clue" in condition:
+        return bool(show_items(state))
+    if "shared_anything" in condition:
+        return _shared_anything(state)
     if "knows_any" in condition:
         return any(_player_knows_label(state, label) for label in condition["knows_any"])
     if "beat" in condition:
@@ -46,9 +58,19 @@ def _fallback_ready(state: GameState, stage: dict) -> bool:
     )
 
 
+def teach_ready(state: GameState, stage: dict) -> bool:
+    return (
+        bool(stage.get("teach"))
+        and any(_condition_met(state, condition) for condition in stage["ready_when"])
+        and not stage_done(state, stage)
+    )
+
+
 def current_stage(state: GameState) -> dict | None:
     """The first main stage not yet done, else the first ready fallback stage."""
     for stage in HINTS:
+        if stage.get("teach"):
+            continue
         if not stage.get("fallback") and not stage_done(state, stage):
             return stage
     return next((stage for stage in HINTS if _fallback_ready(state, stage)), None)
@@ -72,6 +94,10 @@ class HintTracker:
         self._shown: dict[str, int] = {}
 
     def _stage(self, state: GameState) -> dict | None:
+        # A teaching hint comes once, before the stage hint, while it still applies.
+        for teach in HINTS:
+            if teach_ready(state, teach) and self._shown.get(teach["id"], 0) < len(teach["levels"]):
+                return teach
         stage = current_stage(state)
         if stage is None or stage.get("fallback"):
             return stage

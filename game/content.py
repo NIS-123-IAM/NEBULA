@@ -90,7 +90,12 @@ CHARACTERS = {
         "location": "town_square",
         "profile": "Practical and watchful; she organizes the town during emergencies.",
         "personality": "Calm, direct and practical; wants facts and never guesses about people.",
-        "speaking_style": "Short, matter-of-fact sentences. Sticks to what she has seen.",
+        # Story: speaking styles.
+        "speaking_style": (
+            "Short and practical. One or two brief sentences in plain words, no filler. States "
+            "what she has seen, asks for facts, or names the next practical step. Never rambles "
+            "or speculates."
+        ),
         "aliases": ("mara", "mara vale", "coordinator"),
         # Her opening line; talking to her records it as her statement.
         "dialogue": "Dr. Voss kept asking me about strange readings outside Lumen. I thought it was just his work.",
@@ -99,11 +104,18 @@ CHARACTERS = {
             "If you find something, tell me. I can't organize a search on rumours.",
             "Sami's been on edge, but he's been on shift for two days straight.",
             "Dr. Voss wasn't one for small talk. Always had his head in his readings.",
+            "Facts first. Then we decide what to do.",
+            "I don't trade in gossip. Bring me something solid.",
+            "Voss kept odd hours. Nobody thought much of it.",
         ),
         # Said when confronted with nothing that moves the story.
         "pressed_line": "If you find something, tell me. I can't organize a search on rumours.",
         # Shown when her AI-written line is blocked (story: unsure lines).
-        "unsure_line": "I only deal in what I've seen.",
+        "unsure_lines": (
+            "I only deal in what I've seen.",
+            "Can't help you there. I didn't see it.",
+            "That's not something I know, and I won't guess.",
+        ),
         # What her AI lines must stay consistent with (from NEBULA-story.md).
         "facts": (
             "You are Lumen's town coordinator and have been checking on people since the storm.",
@@ -130,8 +142,9 @@ CHARACTERS = {
         "profile": "Patient and precise; Sami maintains the clinic's equipment.",
         "personality": "Patient and precise, but nervous and defensive right now. Never lies about Voss.",
         "speaking_style": (
-            "Defensive and a little rehearsed; avoids eye contact, fidgets with a wrench, "
-            "glances at the back room."
+            "Nervous and rambling, but within one or two sentences: anxious asides that trail "
+            "off, quick apologies, over-explains small things like the equipment or the storm, "
+            "and drifts back to the back room. Defensive when pressed, but never lies."
         ),
         "aliases": ("sami", "sami reed", "technician"),
         "dialogue": "I already told everyone. I don't remember him leaving.",
@@ -141,12 +154,21 @@ CHARACTERS = {
             "He came in at dusk. I remember that much. After that, the lights went.",
             "I didn't do anything to him. I just didn't see.",
             "Can we talk later? I need to check the back room.",
+            "I've fixed that monitor three times today. It keeps flickering. "
+            "Like everything else around here, I guess.",
+            "People keep looking at me like I did something. I just work here. "
+            "I fix things. That's all I do.",
+            "Sorry, I keep looking at the back room. It's a habit. Don't read anything into it.",
         ),
         # Said when the player shows him an item, by knowledge label.
         "reactions": {"clinic_log": "I didn't tear anything. I swear."},
         # Said when confronted with nothing that moves the story.
         "pressed_line": "Why does everyone keep asking me?",
-        "unsure_line": "I... I don't know. I was in the back room.",
+        "unsure_lines": (
+            "I... I don't know. I was in the back room.",
+            "I'm not sure. Sorry. It was dark, and I was busy with the equipment.",
+            "I really can't say. I wish I could, I... sorry.",
+        ),
         "facts": (
             "Dr. Voss arrived at the clinic at dusk and signed the visitor log.",
             "When the storm cut the power, you spent the blackout in the back room with the generator.",
@@ -154,6 +176,13 @@ CHARACTERS = {
             "You never lie about Dr. Voss. If you don't know something, you say you don't know.",
             "You are nervous and defensive, but everything you say is true.",
         ),
+        # Facts that hold once a story beat has happened (story: the bell, after his confession).
+        "facts_after": {
+            "sami_confession": (
+                "Near the front door you heard a small bell, like a key ring. You don't know "
+                "whose it was, and you never guess where the sound came from.",
+            ),
+        },
         # Sami never lies about Voss: he didn't see him leave, and tore nothing.
         "never_says": (
             "saw him leave", "saw him go", "saw him walk", "saw where", "i saw him",
@@ -164,6 +193,28 @@ CHARACTERS = {
             "he didn't leave", "he never left", "he was still here", "he stayed",
             # He was alone in the back room.
             "back room together", "he was with me", "with me in the back room",
+            # He never explains the bell away (story: the bell, after his confession).
+            "storage room keys", "storage keys", "keys to the storage", "keys on the counter",
+            "door chime", "doorbell", "door bell", "bell on the door", "door jingles",
+            "wind chime",
+        ),
+        # Explanations that are fine alone but explain the bell away when it is mentioned.
+        "unexplained": (
+            {
+                "id": "bell",
+                "topic": (
+                    "bell", "bells", "jingle", "jingled", "jingles", "jingling", "keys", "key ring",
+                    "keyring", "chime", "ringing", "rang", "rings",
+                ),
+                "explanations": (
+                    "just the storm", "was the storm", "from the storm", "the wind", "old building",
+                    "on the counter", "storage", "my keys", "my own keys", "clinic keys", "our keys",
+                    "spare keys", "must have been", "probably", "i think it was", "maybe it was",
+                    "could have been", "sounded like the", "its just", "it was just",
+                    # Found in live probing: he invented how the sound was made.
+                    "the counter", "falling", "fell", "dropped", "hitting", "onto a surface",
+                ),
+            },
         ),
     },
     "orin_bell": {
@@ -175,7 +226,11 @@ CHARACTERS = {
             "Calm, friendly and helpful on the surface; steers suspicion away from himself. "
             "Under pressure he gets quieter, not angrier."
         ),
-        "speaking_style": "Relaxed and polite, a little too quick to change the subject.",
+        "speaking_style": (
+            "Polite and careful. Courteous and a little formal, with gentle, measured phrasing. "
+            "Chooses each word with care, never says more than he must, steers the talk toward "
+            "Sami or the storm, and opens each line differently."
+        ),
         "aliases": ("orin", "orin bell", "observatory keeper"),
         "dialogue": "A signal came in around the time he vanished. The source is unclear, I'm afraid.",
         "lines": (
@@ -184,10 +239,17 @@ CHARACTERS = {
             "Elian loved a mystery. I hope he's just sheltering somewhere.",
             "Have you spoken to Sami? He was at the clinic all night.",
             "I'd help more if I could. The data simply isn't clear.",
+            "Do sit, if you like. It's a cold night to be out asking questions.",
+            "I'm sure there's a sensible explanation. There usually is.",
+            "The storm took out the road lights. I do hope everyone got home safely.",
         ),
         # His lines and cover facts are his cover story, so they stop once he has confessed.
         "lines_until": "orin_confession",
-        "unsure_line": "I'm afraid I can't help with that.",
+        "unsure_lines": (
+            "I'm afraid I can't help with that.",
+            "That's rather outside what I know, I'm sorry.",
+            "I wish I could tell you more. I'm afraid I can't.",
+        ),
         "facts": (
             "You keep the Hilltop Observatory and catalog every signal it receives.",
             "You stay calm and polite and steer the talk toward Sami or the storm.",
@@ -318,7 +380,19 @@ SECRETS = (
 # everything in its ``requires``. ``done_when`` lists
 # alternatives: knowing any of some labels, a beat having happened, or a place open.
 # Hints never say Orin is guilty and never say where Voss is.
+# A "teach" stage comes once per session, before the stage hint, while any of its
+# ``ready_when`` holds and none of its ``done_when`` does (story: teaching hint).
 HINTS = (
+    {
+        "id": "show_how",
+        "teach": True,
+        "ready_when": ({"holds_clue": True},),
+        "done_when": ({"shared_anything": True},),
+        "levels": (
+            "Found something? Talk to someone and show it to them with the Show button, "
+            "or type: show <person> <item>.",
+        ),
+    },
     {
         "id": "start",
         "done_when": ({"knows_any": ("square_notice", "clinic_log", "observatory_signal")},),
