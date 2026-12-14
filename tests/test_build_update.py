@@ -108,3 +108,33 @@ class RefusalTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(sys.platform == "win32", "the end-to-end check runs on Windows only")
+class EndToEndCheckTests(unittest.TestCase):
+    """U1 Part F: tools/check_update.py compares an install with a release manifest."""
+
+    def setUp(self) -> None:
+        import hashlib
+        import check_update
+        self.check_update = check_update
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.install = Path(self.temp.name)
+        files = {"NEBULA.exe": b"exe", "app/server.py": b"server"}
+        for name, data in files.items():
+            (self.install / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.install / name).write_bytes(data)
+        (self.install / "version.json").write_text("{}", encoding="utf-8")
+        (self.install / "unins000.exe").write_bytes(b"uninstaller")
+        self.manifest = {"files": {name: {"sha256": hashlib.sha256(data).hexdigest()} for name, data in files.items()}}
+
+    def test_a_matching_install_passes(self) -> None:
+        self.assertEqual(self.check_update.mismatches(self.install, self.manifest), [])
+
+    def test_changed_missing_and_extra_files_are_named(self) -> None:
+        (self.install / "app" / "server.py").write_bytes(b"changed")
+        (self.install / "NEBULA.exe").unlink()
+        (self.install / "app" / "leftover.py").write_bytes(b"old")
+        self.assertEqual(sorted(self.check_update.mismatches(self.install, self.manifest)),
+                         ["NEBULA.exe", "app/leftover.py", "app/server.py"])
