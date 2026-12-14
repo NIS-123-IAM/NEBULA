@@ -207,6 +207,36 @@ func say_in_dialogue(text: String) -> void:
 	_on_dialogue_send()
 
 
+## What Show offers: the notebook entries from /state (Python checks each one when shown).
+## G3 moved the notebook to its own screen and this list stopped being filled.
+func set_show_items(entries: Array) -> void:
+	var popup := _dialogue_show.get_popup()
+	popup.clear()
+	_show_ids.clear()
+	for entry in entries:
+		popup.add_item(str(entry.get("name", "")), _show_ids.size())
+		_show_ids.append(str(entry.get("id", "")))
+	_dialogue_show.disabled = _show_ids.is_empty() or _dialogue_send.disabled
+
+
+## The Show button, for tests that press it like a player.
+func show_button() -> MenuButton:
+	return _dialogue_show
+
+
+func show_item_names() -> Array:
+	var popup := _dialogue_show.get_popup()
+	return range(popup.item_count).map(func(index: int) -> String: return popup.get_item_text(index))
+
+
+## A HUD button by its text, for tests.
+func find_button(text: String) -> Button:
+	for button in find_children("*", "Button", true, false):
+		if button.text == text and button.is_visible_in_tree():
+			return button
+	return null
+
+
 func show_in_dialogue(item_id: String) -> void:
 	dialogue_showed.emit(item_id)
 

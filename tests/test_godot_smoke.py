@@ -393,6 +393,37 @@ class GodotScreenTests(unittest.TestCase):
             self.assertTrue(seen_file.exists())
         self.assertEqual(bridge.state.action_history[-1].kind, "investigate")
 
+    # The Show list and the HUD buttons, pressed with real clicks and taps.
+
+    def show_by(self, via: str) -> None:
+        state = played("go to clinic", "investigate", "go to square")
+        clue = next(e for e in GameBridge(state, Path("unused.json")).view()["notebook"] if e["kind"] == "clue")
+        person = next(cid for cid, c in CHARACTERS.items() if c["location"] == START)
+        bridge = self.scenario("showinput", state, person=person, item_name=clue["name"], via=via)
+        # The /show request reached Python and was played as an action.
+        shows = [r for r in bridge.state.action_history if r.raw_text.startswith("[click] show ")]
+        self.assertEqual(len(shows), 1, [r.raw_text for r in bridge.state.action_history])
+        self.assertTrue(shows[0].accepted)
+        self.assertIn(CHARACTERS[person]["name"], shows[0].raw_text)
+
+    def test_show_works_with_the_mouse(self) -> None:
+        self.show_by("click")
+
+    def test_show_works_with_a_finger(self) -> None:
+        self.show_by("tap")
+
+    def hud_buttons_by(self, via: str) -> None:
+        person = next(cid for cid, c in CHARACTERS.items() if c["location"] == START)
+        bridge = self.scenario("hudbuttons", person=person, via=via)
+        kinds = [r.kind for r in bridge.state.action_history]
+        self.assertIn("talk", kinds)
+
+    def test_hud_buttons_work_with_the_mouse(self) -> None:
+        self.hud_buttons_by("click")
+
+    def test_hud_buttons_work_with_a_finger(self) -> None:
+        self.hud_buttons_by("tap")
+
     # Part G3-A: the launcher.
 
     def launch(self, scenario: str, save: Path, *args: str) -> str:

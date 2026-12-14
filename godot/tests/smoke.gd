@@ -9,7 +9,8 @@ extends SceneTree
 ##
 ## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
 ## atmosphere, portraits, glance, labels, story, launcher, reuse, launchfail,
-## title, ending, notebook, expressions, opening, buildpaths, aiwait.
+## title, ending, notebook, expressions, opening, buildpaths, aiwait, showinput,
+## hudbuttons.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -73,7 +74,8 @@ func _physics_process(delta: float) -> bool:
 	if scenario != "ending" and _main.ending.is_showing():
 		# A solved game opens on its ending screen; other scenarios look past it.
 		_main.ending.hide_ending()
-	if scenario != "story" and not (scenario == "ending" and _step >= 3) and _main.hud.story_open():
+	if scenario != "story" and not (scenario == "hudbuttons" and _step >= 1) \
+			and not (scenario == "ending" and _step >= 3) and _main.hud.story_open():
 		# Every other scenario starts once the opening panel is read.
 		_main.hud.close_story()
 	call("_" + scenario)
@@ -303,6 +305,173 @@ func _dialogue() -> void:
 				_fail("the typed line is not shown")
 			elif text.length() <= _text_mark + len("You: Have you seen Dr. Voss?") + 2:
 				_fail("no reply to the typed line")
+			else:
+				_pass()
+
+
+# Real input: clicks and taps sent through the viewport, as a player makes them.
+
+## Press a control with the mouse (via=click, the default) or a finger (via=tap).
+func _press(control: Control) -> void:
+	if control == null:
+		_fail("nothing to press")
+		return
+	_press_at(control.get_global_rect().get_center())
+
+
+## Pick an entry of an open popup menu by its text, on its row.
+func _press_menu_entry(popup: PopupMenu, text: String) -> void:
+	for index in popup.item_count:
+		if popup.get_item_text(index) == text:
+			var row := popup.size.y / float(popup.item_count)
+			_press_at(Vector2(popup.position) + Vector2(popup.size.x * 0.5, row * (index + 0.5)))
+			return
+	_fail("the menu has no '%s'" % text)
+
+
+func _press_at(at: Vector2) -> void:
+	if str(_args.get("via", "click")) == "tap":
+		for pressed in [true, false]:
+			var touch := InputEventScreenTouch.new()
+			touch.position = at
+			touch.pressed = pressed
+			root.push_input(touch, true)
+	else:
+		var motion := InputEventMouseMotion.new()
+		motion.position = at
+		motion.global_position = at
+		root.push_input(motion, true)
+		for pressed in [true, false]:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.position = at
+			click.global_position = at
+			click.pressed = pressed
+			root.push_input(click, true)
+
+
+## Opens a conversation with E, then shows an item through the Show menu.
+## Args: person, item_name (as the notebook names it), via=click|tap.
+func _showinput() -> void:
+	var hud = _main.hud
+	match _step:
+		0:
+			if _open_dialogue_with(_args["person"]):
+				_next()
+		1:
+			if _step_time < 0.3:
+				return
+			_key(KEY_E)
+			_next()
+		2:
+			if not hud.dialogue_open:
+				if _step_time > 3.0:
+					_fail("E did not open the dialogue")
+				return
+			if hud.show_button().disabled:
+				_fail("Show is disabled although the notebook has: %s" % [_main.state.get("notebook", [])])
+				return
+			if not str(_args["item_name"]) in hud.show_item_names():
+				_fail("Show does not offer '%s': %s" % [_args["item_name"], hud.show_item_names()])
+				return
+			_press(hud.show_button())
+			_next()
+		3:
+			if not hud.show_button().get_popup().visible:
+				_fail("pressing Show did not open its menu")
+				return
+			_text_mark = hud.dialogue_text().length()
+			_press_menu_entry(hud.show_button().get_popup(), str(_args["item_name"]))
+			_next()
+		4:
+			if _step_time < 0.2:
+				return
+			var text: String = hud.dialogue_text()
+			if not ("[You show: %s]" % _args["item_name"]) in text:
+				_fail("picking the item did nothing: " + text)
+			elif hud.show_button().get_popup().visible:
+				_fail("the Show menu stayed open")
+			elif text.length() <= _text_mark + len("[You show: %s]" % _args["item_name"]) + 4:
+				_fail("no reply to showing it")
+			else:
+				print("SHOWN REPLY=" + text.substr(_text_mark).replace("\n", " | "))
+				_pass()
+
+
+## Every other HUD button, pressed by click or tap: Story (and Begin), Notebook,
+## Hint, Menu (and Resume), and Say in a conversation. Args: person, via.
+func _hudbuttons() -> void:
+	var hud = _main.hud
+	if _step_time < 0.25 and _step > 0:
+		return
+	match _step:
+		0:
+			if _step_time < 0.5:
+				return
+			_press(hud.find_button("Story"))
+			_next()
+		1:
+			if not hud.story_open():
+				_fail("Story did not open the story panel")
+				return
+			_press(hud.find_button(hud.story_button_text()))
+			_next()
+		2:
+			if hud.story_open():
+				_fail("the story panel's button did not close it")
+				return
+			_press(hud.find_button("Notebook (N)"))
+			_next()
+		3:
+			if not _main.notebook.is_open():
+				_fail("Notebook did not open the notebook")
+				return
+			_main.notebook.close()
+			_mark = hud.message_text().length()
+			_press(hud.find_button("Hint (H)"))
+			_next()
+		4:
+			if hud.message_text().length() <= _mark:
+				_fail("Hint showed nothing")
+				return
+			_press(hud.find_button("Menu (Esc)"))
+			_next()
+		5:
+			if not hud.is_paused():
+				_fail("Menu did not open the pause menu")
+				return
+			_press(hud.find_button("Resume"))
+			_next()
+		6:
+			if hud.is_paused():
+				_fail("Resume did not close the pause menu")
+				return
+			if _open_dialogue_with(_args["person"]):
+				_next()
+		7:
+			_key(KEY_E)
+			_next()
+		8:
+			if not hud.dialogue_open:
+				if _step_time > 3.0:
+					_fail("E did not open the dialogue")
+				return
+			_text_mark = hud.dialogue_text().length()
+			hud._dialogue_input.text = "Have you seen Dr. Voss?"
+			_press(hud.find_button("Say"))
+			_next()
+		9:
+			var text: String = hud.dialogue_text()
+			if not "You: Have you seen Dr. Voss?" in text:
+				_fail("Say did not send the line: " + text)
+			elif text.length() <= _text_mark + len("You: Have you seen Dr. Voss?") + 4:
+				_fail("no reply to Say")
+			else:
+				_press(hud.find_button("Close (Esc)"))
+				_next()
+		10:
+			if hud.dialogue_open:
+				_fail("Close did not close the dialogue")
 			else:
 				_pass()
 
