@@ -69,7 +69,7 @@ IF SOMETHING GOES WRONG
 
 FEEDBACK
 We'd love to hear how it went:
-[PUT YOUR GOOGLE FORM LINK / WHATSAPP / DISCORD HERE]
+https://forms.gle/1QkkKh4rpvtqKU7p6
 Tell us what you did, what happened, and what you expected.
 A screenshot helps a lot.
 
