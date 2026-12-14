@@ -7,8 +7,10 @@
    the values pinned below, as published by python.org and the Ollama release.
 2. Exports the Godot game with its "Windows Desktop" preset (needs the Godot
    export templates).
-3. Assembles dist/NEBULA/: NEBULA.exe, app/ (the Python game), runtime/python,
-   runtime/ollama, licenses/ and HOW-TO-PLAY.txt.
+3. Assembles dist/NEBULA/: NEBULA.exe (the Godot engine), NEBULA.pck (the
+   game's screens, kept apart so an update can replace it alone), app/ (the
+   Python game), runtime/python, runtime/ollama, licenses/, HOW-TO-PLAY.txt
+   and version.json (the version, the runtimes and a SHA-256 for every file).
 4. Writes dist/NEBULA-<version>-windows.zip, and dist/NEBULA-Setup.exe with Inno
    Setup when it is installed.
 
@@ -19,6 +21,7 @@ dist/ are git-ignored), and the personal save in saves/ is never read.
 
 import argparse
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -126,6 +129,8 @@ def export_game(godot: Path) -> None:
     problems = [line for line in output.splitlines() if "ERROR" in line]
     if result.returncode != 0 or problems or not target.is_file():
         raise SystemExit("The Godot export failed:\n" + output)
+    if not target.with_suffix(".pck").is_file():
+        raise SystemExit("The Godot export wrote no NEBULA.pck: the preset must not embed the pack.")
 
 
 def godot_licenses(godot: Path) -> str:
@@ -186,6 +191,7 @@ def assemble(godot: Path) -> None:
     (licenses / "GODOT-LICENSE.txt").write_text(godot_licenses(godot), encoding="utf-8")
     (BUILD / "HOW-TO-PLAY.txt").write_text(how_to_play().replace("\n", "\r\n"), encoding="utf-8", newline="")
     check_build(BUILD)
+    write_manifest(BUILD)
 
 
 def check_build(build: Path) -> None:
@@ -200,6 +206,44 @@ def check_build(build: Path) -> None:
     caches = written_caches(build)
     if caches:
         raise SystemExit("Python caches were written into the build: " + ", ".join(map(str, caches[:5])))
+
+
+MANIFEST = "version.json"
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def manifest_of(build: Path) -> dict:
+    """What a build is: its version, its runtimes, and every file with its SHA-256."""
+    files = {}
+    for path in sorted(build.rglob("*")):
+        relative = path.relative_to(build).as_posix()
+        if path.is_file() and relative != MANIFEST:
+            files[relative] = {"sha256": sha256_of(path), "size": path.stat().st_size}
+    return {"version": VERSION, "python": PYTHON["version"], "ollama": OLLAMA["version"], "files": files}
+
+
+def write_manifest(build: Path) -> dict:
+    """version.json in the build: what an update compares against."""
+    manifest = manifest_of(build)
+    (build / MANIFEST).write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    return manifest
+
+
+def archive_release(files: list[Path]) -> Path:
+    """Keep this release's manifest, zip and installer for building later updates against."""
+    folder = CACHE / "releases" / VERSION
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(BUILD / MANIFEST, folder / "manifest.json")
+    for path in files:
+        shutil.copy2(path, folder / path.name)
+    return folder
 
 
 def written_caches(build: Path) -> list[Path]:
@@ -265,11 +309,13 @@ def main(argv=None) -> None:
     assemble(args.godot)
     archive = make_zip()
     setup = None if args.no_installer else make_installer(args.iscc)
+    kept = archive_release([path for path in (archive, setup) if path])
     say("")
     say(f"Build folder: {BUILD} ({folder_size(BUILD) / 1e9:.2f} GB)")
     say(f"Zip:          {archive} ({archive.stat().st_size / 1e9:.2f} GB)")
     if setup:
         say(f"Installer:    {setup} ({setup.stat().st_size / 1e9:.2f} GB)")
+    say(f"Release kept: {kept}")
     if FEEDBACK_PLACEHOLDER in how_to_play():
         say("NOTE: HOW-TO-PLAY.txt still has the feedback placeholder: fill in tools/HOW-TO-PLAY.txt.")
     say(f"Done in {(time.monotonic() - started) / 60:.1f} minutes.")

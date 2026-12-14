@@ -77,6 +77,58 @@ class BuildScriptTests(unittest.TestCase):
             self.assertRegex(item["sha256"], r"^[0-9a-f]{64}$")
             self.assertIn(item["version"], item["url"])
 
+    def test_the_godot_pack_is_exported_beside_the_engine(self) -> None:
+        # U1 Part B: NEBULA.pck apart from NEBULA.exe, so an update can replace the pack alone.
+        preset = (REPO / "godot" / "export_presets.cfg").read_text(encoding="utf-8")
+        self.assertIn("binary_format/embed_pck=false", preset)
+        self.assertNotIn("binary_format/embed_pck=true", preset)
+
+    def test_an_export_without_a_pack_is_refused(self) -> None:
+        godot = self.root / "godot.exe"
+        godot.write_bytes(b"")
+        templates = self.root / "appdata" / "Godot" / "export_templates" / "4.8.stable"
+        templates.mkdir(parents=True)
+        (templates / "windows_release_x86_64.exe").write_bytes(b"")
+        build = self.root / "NEBULA"
+        build.mkdir()
+
+        def export(*args, **kwargs):  # an export that embeds the pack: only the exe appears
+            (build / "NEBULA.exe").write_bytes(b"exe")
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with patch.object(build_b1, "BUILD", build), patch.dict("os.environ", {"APPDATA": str(self.root / "appdata")}), \
+                patch.object(build_b1.subprocess, "run", export), patch("builtins.print"), \
+                self.assertRaises(SystemExit) as caught:
+            build_b1.export_game(godot)
+        self.assertIn("NEBULA.pck", str(caught.exception))
+
+    def test_the_manifest_lists_every_file_with_its_hash(self) -> None:
+        build = self.root / "NEBULA"
+        (build / "app" / "game").mkdir(parents=True)
+        (build / "NEBULA.pck").write_bytes(b"pack")
+        (build / "app" / "game" / "bridge.py").write_text("x = 1\n", encoding="utf-8")
+        manifest = build_b1.write_manifest(build)
+        self.assertEqual(manifest["version"], build_b1.VERSION)
+        self.assertEqual(manifest["python"], build_b1.PYTHON["version"])
+        self.assertEqual(manifest["ollama"], build_b1.OLLAMA["version"])
+        self.assertEqual(set(manifest["files"]), {"NEBULA.pck", "app/game/bridge.py"})  # not version.json
+        self.assertEqual(manifest["files"]["NEBULA.pck"],
+                         {"sha256": hashlib.sha256(b"pack").hexdigest(), "size": 4})
+        import json
+
+        self.assertEqual(json.loads((build / "version.json").read_text(encoding="utf-8")), manifest)
+
+    def test_a_release_is_archived_for_later_updates(self) -> None:
+        build = self.root / "NEBULA"
+        build.mkdir()
+        (build / "version.json").write_text("{}", encoding="utf-8")
+        zipped = self.root / "NEBULA-x-windows.zip"
+        zipped.write_bytes(b"zip")
+        with patch.object(build_b1, "BUILD", build), patch.object(build_b1, "CACHE", self.root / "cache"):
+            folder = build_b1.archive_release([zipped])
+        self.assertEqual(folder, self.root / "cache" / "releases" / build_b1.VERSION)
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["NEBULA-x-windows.zip", "manifest.json"])
+
     def test_build_output_is_never_committed(self) -> None:
         for path in ("build-cache/downloads/x.zip", "dist/NEBULA-b1-windows.zip", "dist/NEBULA/NEBULA.exe"):
             result = subprocess.run(["git", "check-ignore", "-q", path], cwd=REPO)
