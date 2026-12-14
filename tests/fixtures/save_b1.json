@@ -1,0 +1,308 @@
+{
+  "schema_version": 4,
+  "state": {
+    "player_location": "observatory",
+    "discovered_clues": [
+      "square_notice",
+      "clinic_log"
+    ],
+    "completed_events": [],
+    "action_history": [
+      {
+        "raw_text": "investigate",
+        "kind": "investigate",
+        "target": null,
+        "accepted": true,
+        "reason": "There is something here to examine.",
+        "response": "A damp notice says Dr. Voss was expected at the clinic after dusk.",
+        "knowledge_id": null,
+        "interpreted_text": null
+      },
+      {
+        "raw_text": "go to clinic",
+        "kind": "move",
+        "target": "clinic",
+        "accepted": true,
+        "reason": "The route is open.",
+        "response": "You travel to North Clinic.",
+        "knowledge_id": null,
+        "interpreted_text": null
+      },
+      {
+        "raw_text": "investigate",
+        "kind": "investigate",
+        "target": null,
+        "accepted": true,
+        "reason": "There is something here to examine.",
+        "response": "The visitor log has a torn page covering the hour Dr. Voss arrived.",
+        "knowledge_id": null,
+        "interpreted_text": null
+      },
+      {
+        "raw_text": "talk to sami",
+        "kind": "talk",
+        "target": "sami_reed",
+        "accepted": true,
+        "reason": "The person is here.",
+        "response": "I already told everyone. I don't remember him leaving.",
+        "knowledge_id": null,
+        "interpreted_text": null
+      },
+      {
+        "raw_text": "talk to sami",
+        "kind": "talk",
+        "target": "sami_reed",
+        "accepted": true,
+        "reason": "The person is here.",
+        "response": "He came in at dusk. I remember that much. After that, the lights went.",
+        "knowledge_id": null,
+        "interpreted_text": null
+      },
+      {
+        "raw_text": "talk to sami",
+        "kind": "talk",
+        "target": "sami_reed",
+        "accepted": true,
+        "reason": "The person is here.",
+        "response": "Sami Reed: \"The generator. I forgot to fill it. If the lights had been on, maybe someone would have seen what happened to him. I was in the back room the whole time. But I heard the front door. And a little bell, like keys.\"",
+        "knowledge_id": null,
+        "interpreted_text": null
+      },
+      {
+        "raw_text": "go to observatory",
+        "kind": "move",
+        "target": "observatory",
+        "accepted": true,
+        "reason": "The route is open.",
+        "response": "You travel to Hilltop Observatory.",
+        "knowledge_id": null,
+        "interpreted_text": null
+      }
+    ],
+    "event_history": [
+      {
+        "event_id": "2f87971c-604d-4ef2-9fec-347c2f67fbcf",
+        "sequence_number": 1,
+        "event_type": "clue_discovered",
+        "description": "The player discovered a clue at Town Square.",
+        "occurred_at": "2026-12-14T16:27:53.273549+00:00",
+        "character_ids": [],
+        "location_id": "town_square",
+        "witness_ids": [],
+        "knowledge_recipients": [],
+        "details": {
+          "clue_id": "square_notice",
+          "clue_content": "A damp notice says Dr. Voss was expected at the clinic after dusk."
+        },
+        "dedupe_key": "clue_discovered:square_notice"
+      },
+      {
+        "event_id": "f16af9ec-78ae-43ec-b60e-6e430f583c25",
+        "sequence_number": 2,
+        "event_type": "player_moved",
+        "description": "The player moved from town_square to clinic.",
+        "occurred_at": "2026-12-14T16:27:53.277417+00:00",
+        "character_ids": [],
+        "location_id": "clinic",
+        "witness_ids": [],
+        "knowledge_recipients": [],
+        "details": {
+          "from_location_id": "town_square",
+          "to_location_id": "clinic"
+        },
+        "dedupe_key": null
+      },
+      {
+        "event_id": "b7cfb50a-2ff9-444b-ac53-f5ae620e6e81",
+        "sequence_number": 3,
+        "event_type": "clue_discovered",
+        "description": "The player discovered a clue at North Clinic.",
+        "occurred_at": "2026-12-14T16:27:53.281315+00:00",
+        "character_ids": [],
+        "location_id": "clinic",
+        "witness_ids": [],
+        "knowledge_recipients": [],
+        "details": {
+          "clue_id": "clinic_log",
+          "clue_content": "The visitor log has a torn page covering the hour Dr. Voss arrived."
+        },
+        "dedupe_key": "clue_discovered:clinic_log"
+      },
+      {
+        "event_id": "d0c67a1b-06da-41c6-aeb9-a76117afe8f3",
+        "sequence_number": 4,
+        "event_type": "character_conversation",
+        "description": "The player spoke with Sami Reed.",
+        "occurred_at": "2026-12-14T16:27:53.289811+00:00",
+        "character_ids": [
+          "sami_reed"
+        ],
+        "location_id": "clinic",
+        "witness_ids": [],
+        "knowledge_recipients": [
+          "sami_reed"
+        ],
+        "details": {
+          "character_id": "sami_reed",
+          "statement": "I already told everyone. I don't remember him leaving.",
+          "tone": "calm"
+        },
+        "dedupe_key": null
+      },
+      {
+        "event_id": "8604728e-e0b1-4fbc-8684-3c3ce15a128e",
+        "sequence_number": 5,
+        "event_type": "character_conversation",
+        "description": "The player spoke with Sami Reed.",
+        "occurred_at": "2026-12-14T16:27:53.293379+00:00",
+        "character_ids": [
+          "sami_reed"
+        ],
+        "location_id": "clinic",
+        "witness_ids": [],
+        "knowledge_recipients": [
+          "sami_reed"
+        ],
+        "details": {
+          "character_id": "sami_reed",
+          "statement": "I already told everyone. I don't remember him leaving.",
+          "tone": "calm"
+        },
+        "dedupe_key": null
+      },
+      {
+        "event_id": "452d92ea-17c4-41a5-a8c5-feea06f7ef54",
+        "sequence_number": 6,
+        "event_type": "character_conversation",
+        "description": "The player spoke with Sami Reed.",
+        "occurred_at": "2026-12-14T16:27:53.297869+00:00",
+        "character_ids": [
+          "sami_reed"
+        ],
+        "location_id": "clinic",
+        "witness_ids": [],
+        "knowledge_recipients": [
+          "sami_reed"
+        ],
+        "details": {
+          "character_id": "sami_reed",
+          "statement": "I already told everyone. I don't remember him leaving.",
+          "tone": "calm"
+        },
+        "dedupe_key": null
+      },
+      {
+        "event_id": "23f64850-c091-4a92-9de8-96e8a0b7a36a",
+        "sequence_number": 7,
+        "event_type": "story_beat",
+        "description": "Sami Reed: Sami Reed's confession.",
+        "occurred_at": "2026-12-14T16:27:53.297978+00:00",
+        "character_ids": [
+          "sami_reed"
+        ],
+        "location_id": "clinic",
+        "witness_ids": [],
+        "knowledge_recipients": [],
+        "details": {
+          "beat_id": "sami_confession",
+          "character_id": "sami_reed"
+        },
+        "dedupe_key": "story_beat:sami_confession"
+      },
+      {
+        "event_id": "052267b3-745a-4ad0-8097-08435a8e2129",
+        "sequence_number": 8,
+        "event_type": "player_moved",
+        "description": "The player moved from clinic to observatory.",
+        "occurred_at": "2026-12-14T16:27:53.303476+00:00",
+        "character_ids": [],
+        "location_id": "observatory",
+        "witness_ids": [],
+        "knowledge_recipients": [],
+        "details": {
+          "from_location_id": "clinic",
+          "to_location_id": "observatory"
+        },
+        "dedupe_key": null
+      }
+    ],
+    "knowledge_items": [
+      {
+        "knowledge_id": "6f7e3ce6-4b6e-4745-adbc-c6b3087ba439",
+        "event_id": "2f87971c-604d-4ef2-9fec-347c2f67fbcf",
+        "content": "A damp notice says Dr. Voss was expected at the clinic after dusk.",
+        "kind": "fact",
+        "label": "square_notice",
+        "permitted_to_share": true,
+        "source_character_id": null,
+        "corrects_knowledge_id": null,
+        "contradicts_knowledge_id": null
+      },
+      {
+        "knowledge_id": "667c11cf-a66b-443d-b099-e9782c25b93c",
+        "event_id": "b7cfb50a-2ff9-444b-ac53-f5ae620e6e81",
+        "content": "The visitor log has a torn page covering the hour Dr. Voss arrived.",
+        "kind": "fact",
+        "label": "clinic_log",
+        "permitted_to_share": true,
+        "source_character_id": null,
+        "corrects_knowledge_id": null,
+        "contradicts_knowledge_id": null
+      },
+      {
+        "knowledge_id": "ec981947-db91-4fc1-97bb-987d712187c3",
+        "event_id": "d0c67a1b-06da-41c6-aeb9-a76117afe8f3",
+        "content": "I already told everyone. I don't remember him leaving.",
+        "kind": "claim",
+        "label": "Sami Reed's statement",
+        "permitted_to_share": true,
+        "source_character_id": "sami_reed",
+        "corrects_knowledge_id": null,
+        "contradicts_knowledge_id": null
+      },
+      {
+        "knowledge_id": "023f0ef6-99e2-4e8c-9904-e797e1286fec",
+        "event_id": "23f64850-c091-4a92-9de8-96e8a0b7a36a",
+        "content": "The generator. I forgot to fill it. If the lights had been on, maybe someone would have seen what happened to him. I was in the back room the whole time. But I heard the front door. And a little bell, like keys.",
+        "kind": "claim",
+        "label": "Sami Reed's confession",
+        "permitted_to_share": true,
+        "source_character_id": "sami_reed",
+        "corrects_knowledge_id": null,
+        "contradicts_knowledge_id": null
+      }
+    ],
+    "player_knowledge_ids": [
+      "6f7e3ce6-4b6e-4745-adbc-c6b3087ba439",
+      "667c11cf-a66b-443d-b099-e9782c25b93c",
+      "ec981947-db91-4fc1-97bb-987d712187c3",
+      "023f0ef6-99e2-4e8c-9904-e797e1286fec"
+    ],
+    "character_memories": {
+      "mara_vale": [],
+      "sami_reed": [
+        {
+          "memory_id": "14b91891-ef7e-4786-a5d2-14e5645614fc",
+          "character_id": "sami_reed",
+          "knowledge_id": "ec981947-db91-4fc1-97bb-987d712187c3",
+          "event_id": "d0c67a1b-06da-41c6-aeb9-a76117afe8f3",
+          "source_event_id": "d0c67a1b-06da-41c6-aeb9-a76117afe8f3",
+          "learning_method": "participated",
+          "learned_at": "2026-12-14T16:27:53.289935+00:00",
+          "source_actor_id": null
+        },
+        {
+          "memory_id": "99eb80df-8ec4-442f-a465-5bef9ffc65b0",
+          "character_id": "sami_reed",
+          "knowledge_id": "023f0ef6-99e2-4e8c-9904-e797e1286fec",
+          "event_id": "23f64850-c091-4a92-9de8-96e8a0b7a36a",
+          "source_event_id": "23f64850-c091-4a92-9de8-96e8a0b7a36a",
+          "learning_method": "participated",
+          "learned_at": "2026-12-14T16:27:53.298080+00:00",
+          "source_actor_id": null
+        }
+      ],
+      "orin_bell": []
+    }
+  }
+}
