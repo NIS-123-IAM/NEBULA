@@ -809,6 +809,8 @@ func _title() -> void:
 				_fail("no title screen after loading")
 			elif title.title_text() != str(_args["title"]):
 				_fail("the title reads '%s'" % title.title_text())
+			elif _args.has("version") and title.version_text() != "v" + str(_args["version"]):
+				_fail("the version reads '%s'" % title.version_text())
 			elif title.continue_shown() != wants_continue:
 				_fail("Continue shown: %s, save exists: %s" % [title.continue_shown(), wants_continue])
 			elif _main.player.visible or _main.hud.visible or _main.labels.visible:

@@ -9,7 +9,7 @@
    export templates).
 3. Assembles dist/NEBULA/: NEBULA.exe, app/ (the Python game), runtime/python,
    runtime/ollama, licenses/ and HOW-TO-PLAY.txt.
-4. Writes dist/NEBULA-b1-windows.zip, and dist/NEBULA-Setup.exe with Inno
+4. Writes dist/NEBULA-<version>-windows.zip, and dist/NEBULA-Setup.exe with Inno
    Setup when it is installed.
 
 The AI model is not included: the game downloads it on first launch into
@@ -32,9 +32,11 @@ REPO = Path(__file__).resolve().parent.parent
 CACHE = REPO / "build-cache"
 DIST = REPO / "dist"
 BUILD = DIST / "NEBULA"
-ZIP_NAME = "NEBULA-b1-windows.zip"
+sys.path.insert(0, str(REPO))
+from game.version import VERSION  # noqa: E402  (the one place the version is set)
+
+ZIP_NAME = f"NEBULA-{VERSION}-windows.zip"
 SETUP_NAME = "NEBULA-Setup.exe"
-VERSION = "0.1.0-b1"
 
 PYTHON = {
     "version": "3.14.10",
@@ -159,7 +161,7 @@ def set_up_python(target: Path) -> None:
 
 def how_to_play() -> str:
     text = (REPO / "tools" / "HOW-TO-PLAY.txt").read_text(encoding="utf-8")
-    return text.replace("{version}", VERSION)
+    return text.replace("{version}", VERSION).replace("{zip}", ZIP_NAME)
 
 
 def assemble(godot: Path) -> None:

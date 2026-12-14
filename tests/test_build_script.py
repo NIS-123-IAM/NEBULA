@@ -99,6 +99,19 @@ class HowToPlayTests(unittest.TestCase):
     def test_fills_in_the_version(self) -> None:
         self.assertIn(build_b1.VERSION, build_b1.how_to_play())
         self.assertNotIn("{version}", build_b1.how_to_play())
+        self.assertNotIn("{zip}", build_b1.how_to_play())
+        self.assertIn(build_b1.ZIP_NAME, build_b1.how_to_play())
+
+    def test_the_version_is_set_in_one_place(self) -> None:
+        # U1 Part A: game/version.py is the only source; the build, the zip name and the
+        # installer (passed /DAppVersion) all follow it.
+        from game.version import VERSION
+
+        self.assertEqual(build_b1.VERSION, VERSION)
+        self.assertIn(VERSION, build_b1.ZIP_NAME)
+        self.assertRegex(VERSION, r"^\d+\.\d+\.\d+(-b\d+)?$")
+        source = Path(build_b1.__file__).read_text(encoding="utf-8")
+        self.assertNotRegex(source, r"VERSION\s*=\s*\"")
 
     def test_is_plain_ascii_for_notepad(self) -> None:
         self.text.encode("ascii")

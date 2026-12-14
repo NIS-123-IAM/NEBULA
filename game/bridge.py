@@ -26,6 +26,7 @@ from game.portraits import expression_for
 from game.session import NEW_GAME_WORDS, InputSession, SessionOutput
 from game.state_store import save_game
 from game.story import case_solved, open_connections, open_locations
+from game.version import VERSION
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -129,10 +130,11 @@ class GameBridge:
         return {"server": SERVER_NAME, "ai": self.session.ai_manager is not None}
 
     def title(self) -> dict[str, Any]:
-        """What a title screen shows: the game's name and whether a save can be continued."""
+        """What a title screen shows: the game's name and version, and whether a save can be continued."""
         save_exists = self.save_path.exists()
         return {
             "title": GAME_TITLE,
+            "version": VERSION,
             "save_exists": save_exists,
             "place": LOCATIONS[self.state.player_location]["name"] if save_exists else None,
             "case_solved": case_solved(self.state),

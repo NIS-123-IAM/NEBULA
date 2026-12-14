@@ -29,6 +29,7 @@ from game.state import new_game_state
 from game.state_store import save_game
 from game.portraits import expression_for
 from game.story import beat_happened, unlock_path
+from game.version import VERSION
 from tests.test_story_logic import PATH_A
 
 REPO = Path(__file__).resolve().parent.parent
@@ -293,7 +294,8 @@ class GodotScreenTests(unittest.TestCase):
     # Part G3-B: the title screen.
 
     def test_title_without_a_save_offers_only_a_new_game(self) -> None:
-        self.scenario("title", title=GAME_TITLE, **{"continue": "false", "choose": "New Game"},
+        # U1 Part A: the title also shows the version Python reports.
+        self.scenario("title", title=GAME_TITLE, version=VERSION, **{"continue": "false", "choose": "New Game"},
                       expect=OPENING, button="Begin")
 
     def test_title_buttons_answer_a_tap(self) -> None:

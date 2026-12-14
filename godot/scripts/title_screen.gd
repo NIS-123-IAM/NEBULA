@@ -17,6 +17,7 @@ signal python_path_changed(path: String)
 
 var _root: Control
 var _title: Label
+var _version: Label
 var _menu: VBoxContainer
 var _continue: Button
 var _continue_note: Label
@@ -47,6 +48,9 @@ func _ready() -> void:
 func show_title(data: Dictionary) -> void:
 	visible = true
 	_title.text = str(data.get("title", ""))
+	# The version comes from Python, like everything else the title shows.
+	var version := str(data.get("version", ""))
+	_version.text = "v" + version if version != "" else ""
 	var can_continue: bool = data.get("save_exists", false)
 	_continue.visible = can_continue
 	var place = data.get("place", null)
@@ -72,6 +76,10 @@ func is_showing() -> bool:
 
 func continue_shown() -> bool:
 	return _continue.visible
+
+
+func version_text() -> String:
+	return _version.text
 
 
 func title_text() -> String:
@@ -193,6 +201,17 @@ func _build() -> void:
 	shade.texture = texture
 	shade.stretch_mode = TextureRect.STRETCH_SCALE
 	_root.add_child(shade)
+
+	_version = Ui.label("", 14, Ui.NOTE_COLOR)
+	_version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_version.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_version.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_version.offset_left = -220.0
+	_version.offset_top = -36.0
+	_version.offset_right = -18.0
+	_version.offset_bottom = -12.0
+	_version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_root.add_child(_version)
 
 	var center := Ui.centered(_root)
 	var column := VBoxContainer.new()

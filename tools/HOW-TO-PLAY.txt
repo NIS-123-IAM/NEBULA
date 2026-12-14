@@ -1,4 +1,4 @@
-NEBULA: Lumen - playtest build B1 ({version})
+NEBULA: Lumen - playtest build {version}
 by Corelight Games. Built with Llama.
 
 A storm-night mystery in the town of Lumen. You talk to people by typing;
@@ -18,7 +18,7 @@ WHAT YOUR PC NEEDS
 STARTING THE GAME
 - Installer: run NEBULA-Setup.exe, then start NEBULA from the desktop
   or the Start menu. No admin rights needed.
-- Zip: unzip NEBULA-b1-windows.zip into a normal folder (not just opened
+- Zip: unzip {zip} into a normal folder (not just opened
   inside the zip viewer), then double-click NEBULA\NEBULA.exe.
 
 Windows SmartScreen may say "Windows protected your PC", because this

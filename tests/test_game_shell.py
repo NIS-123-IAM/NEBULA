@@ -18,6 +18,7 @@ from game.knowledge import CLUE_IDS
 from game.session import NEW_GAME_QUESTION
 from game.state import new_game_state
 from game.state_store import save_game
+from game.version import VERSION
 from tests.test_bridge import BridgeTestCase
 from tests.test_story_logic import PATH_A, PATH_B
 
@@ -35,6 +36,7 @@ class TitleTests(BridgeTestCase):
     def test_title_without_a_save(self) -> None:
         data = self.ok("GET", "/title")
         self.assertEqual(data["title"], GAME_TITLE)
+        self.assertEqual(data["version"], VERSION)  # U1 Part A: shown on the title screen
         self.assertFalse(data["save_exists"])
         self.assertIsNone(data["place"])
         self.assertFalse(data["case_solved"])
