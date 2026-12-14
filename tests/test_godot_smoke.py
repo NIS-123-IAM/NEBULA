@@ -29,6 +29,7 @@ from game.state import new_game_state
 from game.state_store import save_game
 from game.portraits import expression_for
 from game.story import beat_happened, unlock_path
+from game.updates import FEED_ENV, UpdateCheck
 from game.version import VERSION
 from tests.test_story_logic import PATH_A
 
@@ -57,6 +58,20 @@ def find_godot() -> str | None:
 
 
 GODOT = find_godot()
+_FEED_BEFORE = os.environ.get(FEED_ENV)
+
+
+def setUpModule() -> None:
+    # Servers these tests start (and those the Godot launcher starts) never ask
+    # GitHub: their update check reads a file that isn't there and finds nothing.
+    os.environ[FEED_ENV] = str(REPO / "build-cache" / "no-such-releases-feed.json")
+
+
+def tearDownModule() -> None:
+    if _FEED_BEFORE is None:
+        os.environ.pop(FEED_ENV, None)
+    else:
+        os.environ[FEED_ENV] = _FEED_BEFORE
 
 
 def run_godot(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
@@ -149,19 +164,23 @@ class GodotScreenTests(unittest.TestCase):
         cls.import_output = result.stdout + result.stderr
 
     def scenario(self, name: str, state=None, resumed: bool = False, launch: bool = False,
-                 saved: bool = False, **options: str) -> GameBridge:
+                 saved: bool = False, updates: UpdateCheck | None = None, settings: str | None = None,
+                 **options: str) -> GameBridge:
         """Run one smoke.gd scenario against a real server; return its bridge.
 
         launch: let the launcher start a server (on an unused temporary save) if
         it found none; otherwise starting one is off. saved: write the state to
-        the temporary save first, so there is a game to continue. The files left
-        in the save folder are kept in self.save_files.
+        the temporary save first, so there is a game to continue. updates: the
+        server's update check. settings: the screen's settings file to start
+        with (the screen always uses a temporary one, never the player's). The
+        files left in the save folder are kept in self.save_files.
         """
         with tempfile.TemporaryDirectory() as temp_dir:
             state = state or new_game_state()
             if saved:
                 save_game(state, Path(temp_dir) / "game_state.json")
-            bridge = GameBridge(state, Path(temp_dir) / "game_state.json", resumed=resumed or saved)
+            bridge = GameBridge(state, Path(temp_dir) / "game_state.json", resumed=resumed or saved,
+                                updates=updates)
             server = BridgeServer("127.0.0.1", 0, bridge)
             thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
             thread.start()
@@ -169,6 +188,10 @@ class GodotScreenTests(unittest.TestCase):
             args = [f"--port={server.server_address[1]}", f"--scenario={name}"]
             args += [f"--save-path={unused}", f"--python={sys.executable}"] if launch else ["--no-launch"]
             options.setdefault("notebook-file", (Path(temp_dir) / "notebook.cfg").as_posix())
+            settings_file = Path(temp_dir) / "settings.cfg"
+            if settings is not None:
+                settings_file.write_text(settings, encoding="utf-8")
+            options.setdefault("settings-file", settings_file.as_posix())
             args += [f"--{key}={value}" for key, value in options.items()]
             try:
                 result = run_godot("--script", "res://tests/smoke.gd", "--", *args)
@@ -183,6 +206,19 @@ class GodotScreenTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, output)
         self.assertEqual(errors_in(output), [], output)
         return bridge
+
+    def test_a_newer_release_shows_on_the_title_with_its_download_page(self) -> None:
+        url = "https://github.com/NIS-123-IAM/NEBULA/releases/tag/v9.0.0"
+        check = UpdateCheck(lambda: [{"tag_name": "v9.0.0", "html_url": url}])
+        self.scenario("updates", updates=check, version="9.0.0", url=url)
+        self.assertEqual(check.status()["version"], "9.0.0")
+
+    def test_with_the_update_check_off_nothing_is_asked(self) -> None:
+        asked = []
+        check = UpdateCheck(lambda: asked.append(1) or [{"tag_name": "v9.0.0"}])
+        self.scenario("updates", updates=check, settings="[updates]\ncheck=false\n", off="true")
+        self.assertEqual(asked, [])
+        self.assertEqual(check.status()["state"], "off")
 
     def test_project_imports_and_loads_without_errors(self) -> None:
         self.assertEqual(errors_in(self.import_output), [], self.import_output)

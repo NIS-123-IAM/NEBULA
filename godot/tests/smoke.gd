@@ -10,7 +10,7 @@ extends SceneTree
 ## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
 ## atmosphere, portraits, glance, labels, story, launcher, reuse, launchfail,
 ## title, ending, notebook, expressions, opening, buildpaths, aiwait, showinput,
-## hudbuttons.
+## hudbuttons, updates.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -65,6 +65,9 @@ func _physics_process(delta: float) -> bool:
 		return false
 	if scenario == "title":
 		_title()
+		return false
+	if scenario == "updates":
+		_updates()
 		return false
 	if _main.title.is_showing():
 		# Every other scenario starts past the title: Continue if there is a save.
@@ -1119,3 +1122,51 @@ func _pass() -> void:
 func _fail(message: String) -> void:
 	printerr("SMOKE FAIL: " + message)
 	quit(1)
+
+
+## The update notice on the title: shown when the server found a newer release,
+## Download opens only that releases page, and the setting turns it off.
+func _updates() -> void:
+	var title = _main.title
+	match _step:
+		0:
+			if not title.is_showing():
+				return
+			if _args.has("off"):
+				# The setting is off: wait a while and make sure nothing appears.
+				if _step_time < 3.0:
+					if title.update_text() != "":
+						_fail("a notice appeared with the check off: " + title.update_text())
+					return
+				_pass()
+				return
+			if title.update_text() == "":
+				return
+			var expected := "Version %s is available." % _args["version"]
+			if title.update_text() != expected:
+				_fail("the notice reads '%s'" % title.update_text())
+				return
+			title.press("Download")
+			_next()
+		1:
+			if _main.opened_links != [str(_args["url"])]:
+				_fail("Download opened %s" % [_main.opened_links])
+				return
+			# Not a releases page: never opened.
+			_main.open_download("https://example.com/NIS-123-IAM/NEBULA/releases")
+			_main.open_download(str(_args["url"]) + "/../../evil")
+			if _main.opened_links.size() != 1:
+				_fail("a link outside the releases pages was opened: %s" % [_main.opened_links])
+				return
+			title._update_toggle.button_pressed = false
+			_next()
+		2:
+			if title.update_text() != "":
+				_fail("the notice stayed after the check was turned off")
+				return
+			var config := ConfigFile.new()
+			config.load(str(_args["settings-file"]))
+			if config.get_value("updates", "check", true) != false:
+				_fail("turning the check off was not saved")
+				return
+			_pass()
