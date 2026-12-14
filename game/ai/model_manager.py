@@ -17,6 +17,10 @@ class ModelManagementError(RuntimeError):
     """Raised when a model cannot be installed or verified."""
 
 
+class ModelResourceError(ModelManagementError):
+    """Raised when this computer lacks the RAM or disk space the model needs."""
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     model: str
@@ -173,14 +177,14 @@ class OllamaModelManager:
         except (OSError, ValueError) as exc:
             raise ModelManagementError(f"Could not check model download resources: {exc}") from exc
         if snapshot.total_ram_bytes < self.config.minimum_ram_bytes:
-            raise ModelManagementError(
+            raise ModelResourceError(
                 f"This model requires at least {self.config.minimum_ram_bytes // (1024 ** 3)} GB RAM; "
                 f"detected {snapshot.total_ram_bytes // (1024 ** 3)} GB."
             )
         if snapshot.available_ram_bytes < self.config.minimum_available_ram_bytes:
             required_gb = self.config.minimum_available_ram_bytes / (1024 ** 3)
             available_gb = snapshot.available_ram_bytes / (1024 ** 3)
-            raise ModelManagementError(
+            raise ModelResourceError(
                 f"Model setup needs {required_gb:.1f} GB available RAM; "
                 f"only {available_gb:.1f} GB is currently available."
             )
@@ -188,7 +192,7 @@ class OllamaModelManager:
         if snapshot.free_disk_bytes < required_disk:
             required_gb = required_disk / (1024 ** 3)
             free_gb = snapshot.free_disk_bytes / (1024 ** 3)
-            raise ModelManagementError(
+            raise ModelResourceError(
                 f"Model storage needs {required_gb:.1f} GB free; only {free_gb:.1f} GB is available."
             )
 

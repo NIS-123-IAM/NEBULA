@@ -152,6 +152,7 @@ func _ready() -> void:
 	launcher.name = "Launcher"
 	add_child(launcher)
 	launcher.progress.connect(loading.set_progress)
+	launcher.download.connect(loading.set_download)
 	launcher.launched.connect(_on_launched)
 	launcher.failed.connect(_on_launch_failed)
 	boot()
@@ -220,6 +221,7 @@ func _enter_title(data: Dictionary) -> void:
 	_title_camera.make_current()
 	title.set_settings(hud.touch_controls(), hud.settings()["brightness"], hud.settings()["volume"],
 		hud.settings()["reduce_flashing"], launcher.python_path)
+	title.show_python_setting(launcher.build_dir == "")
 	title.show_title(data)
 
 
@@ -245,7 +247,7 @@ func _on_launch_failed(kind: String, message: String, details: String) -> void:
 		hud.set_status("Not connected")
 		return
 	hud.set_status("Not connected")
-	loading.show_failure(kind, message, details, launcher.python_path)
+	loading.show_failure(kind, message, details, launcher.python_path, launcher.build_dir != "")
 
 
 # Walking between places.

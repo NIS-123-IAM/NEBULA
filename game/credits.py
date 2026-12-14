@@ -7,6 +7,8 @@ from typing import Any
 
 TEAM = "Corelight Games"
 MADE_WITH = "Made with Godot, Python, Ollama and Claude"
+# Required by the Llama 3.2 Community License for products built with Llama.
+BUILT_WITH = "Built with Llama"
 SOUNDS = (
     {
         "title": "AMB Rain Loop 1",
@@ -30,4 +32,9 @@ SOUNDS = (
 
 
 def credits() -> dict[str, Any]:
-    return {"team": TEAM, "made_with": MADE_WITH, "sounds": [dict(sound) for sound in SOUNDS]}
+    return {
+        "team": TEAM,
+        "made_with": MADE_WITH,
+        "built_with": BUILT_WITH,
+        "sounds": [dict(sound) for sound in SOUNDS],
+    }

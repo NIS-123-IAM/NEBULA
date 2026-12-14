@@ -1,7 +1,8 @@
 class_name LoadingScreen
 extends CanvasLayer
 ## "Waking up Lumen…" while the Python server starts, and a friendly message
-## with Retry if it can't. Only shows what the launcher reports.
+## with Retry if it can't. Only shows what the launcher reports: in a build,
+## the server's own words for starting the AI and a bar for the model download.
 
 signal retry_pressed(python_path: String)
 signal quit_pressed
@@ -14,6 +15,9 @@ var _waiting: VBoxContainer
 var _heading: Label
 var _progress: Label
 var _ai: Label
+var _download: VBoxContainer
+var _bar: ProgressBar
+var _amount: Label
 var _error: VBoxContainer
 var _error_title: Label
 var _error_text: Label
@@ -35,10 +39,36 @@ func show_waiting() -> void:
 	_heading.text = "Waking up Lumen…"
 	_progress.text = ""
 	_ai.text = ""
+	_download.visible = false
 
 
 func set_progress(line: String) -> void:
 	_progress.text = line
+
+
+## What the server says it is doing; a bar once it knows the download's size.
+func set_download(status: String, completed: int, total: int) -> void:
+	_progress.text = status
+	_download.visible = total > 0
+	if total > 0:
+		_bar.value = 100.0 * completed / total
+		_amount.text = "%s of %s (%d%%)" % [_gigabytes(completed), _gigabytes(total), int(_bar.value)]
+
+
+static func _gigabytes(bytes: int) -> String:
+	return "%.1f GB" % (bytes / 1e9)
+
+
+func download_shown() -> bool:
+	return visible and _waiting.visible and _download.visible
+
+
+func download_text() -> String:
+	return "%s\n%s" % [_progress.text, _amount.text]
+
+
+func download_percent() -> float:
+	return _bar.value
 
 
 func show_ai(ai: bool) -> void:
@@ -47,7 +77,7 @@ func show_ai(ai: bool) -> void:
 
 
 ## A launcher failure in plain words, with what to do about it.
-func show_failure(kind: String, message: String, details: String, python_path: String) -> void:
+func show_failure(kind: String, message: String, details: String, python_path: String, in_build := false) -> void:
 	visible = true
 	_waiting.visible = false
 	_error.visible = true
@@ -62,9 +92,27 @@ func show_failure(kind: String, message: String, details: String, python_path: S
 		"server_missing":
 			_error_title.text = "The NEBULA game files weren't found"
 			_error_text.text = "server.py should be in the folder above godot/. Looked for:"
+		"build_incomplete":
+			_error_title.text = "Some of NEBULA's files are missing"
+			_error_text.text = ("Unzip or install NEBULA again, into a new folder, then start it. "
+				+ "Your saved game is kept. Missing:")
+		"ai_start":
+			_error_title.text = "The AI couldn't start"
+			_error_text.text = (message + "\nPress Retry. If it keeps happening, restart your PC, "
+				+ "or unzip or install NEBULA again.")
+		"ai_download":
+			_error_title.text = "The AI model couldn't be downloaded"
+			_error_text.text = message
+		"ai_resources":
+			_error_title.text = "This PC doesn't meet the AI's needs"
+			_error_text.text = (message + "\nClose other programs or free up some disk space, "
+				+ "then press Retry. See HOW-TO-PLAY.txt for what NEBULA needs.")
 		"save_locked":
 			_error_title.text = "NEBULA is already running"
-			_error_text.text = message + "\nThe terminal game and this window share one save."
+			if in_build:
+				_error_text.text = message + "\nClose the other NEBULA window first."
+			else:
+				_error_text.text = message + "\nThe terminal game and this window share one save."
 		"save_unreadable":
 			_error_title.text = "Your save couldn't be loaded"
 			_error_text.text = message
@@ -77,7 +125,7 @@ func show_failure(kind: String, message: String, details: String, python_path: S
 	var tail := Array(details.split("\n")).slice(-8)
 	_details.text = "\n".join(tail).strip_edges()
 	_details.visible = _details.text != ""
-	_python_row.visible = ask_python
+	_python_row.visible = ask_python and not in_build
 	_python.text = python_path
 	_retry.grab_focus()
 
@@ -128,6 +176,26 @@ func _build() -> void:
 	_progress.custom_minimum_size = Vector2(720, 0)
 	_progress.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_waiting.add_child(_progress)
+	_download = VBoxContainer.new()
+	_download.add_theme_constant_override("separation", 6)
+	_download.visible = false
+	_waiting.add_child(_download)
+	_bar = ProgressBar.new()
+	_bar.custom_minimum_size = Vector2(520, 18)
+	_bar.show_percentage = false
+	_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0.1, 0.11, 0.16)
+	track.set_corner_radius_all(6)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Ui.GOLD
+	fill.set_corner_radius_all(6)
+	_bar.add_theme_stylebox_override("background", track)
+	_bar.add_theme_stylebox_override("fill", fill)
+	_download.add_child(_bar)
+	_amount = Ui.label("", 15, Ui.NOTE_COLOR)
+	_amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_download.add_child(_amount)
 	_ai = Ui.label("", 18, Ui.NOTE_COLOR)
 	_ai.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_waiting.add_child(_ai)

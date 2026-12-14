@@ -9,7 +9,7 @@ extends SceneTree
 ##
 ## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
 ## atmosphere, portraits, glance, labels, story, launcher, reuse, launchfail,
-## title, ending, notebook, expressions, opening.
+## title, ending, notebook, expressions, opening, buildpaths, aiwait.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -43,6 +43,12 @@ func _physics_process(delta: float) -> bool:
 	if scenario == "launchfail":
 		_launchfail()
 		return false
+	if scenario == "aiwait":
+		_aiwait()
+		return false
+	if scenario == "buildpaths":
+		_buildpaths()
+		return true
 	if scenario == "offline":
 		if _main.hud.offline_visible():
 			if "python server.py" in _main.hud.offline_text():
@@ -811,6 +817,8 @@ func _ending() -> void:
 				_fail("the summary lacks the evidence count: " + summary)
 			elif not str(_args["team"]) in credits or not str(_args["author"]) in credits:
 				_fail("the credits lack the team or a sound author: " + credits)
+			elif _args.has("built_with") and not str(_args["built_with"]) in credits:
+				_fail("the credits lack '%s': %s" % [_args["built_with"], credits])
 			elif screen.ending_text().strip_edges() == "":
 				_fail("no ending text")
 			elif _args.get("voss", "none") == "none" and screen.portrait_shown() != "":
@@ -889,6 +897,47 @@ func _launchfail() -> void:
 		_fail("a server is still running after the failure")
 	else:
 		_pass()
+
+
+## A build waits for its AI: the download bar follows the server's progress
+## lines, then an AI failure blocks the game with its own message.
+func _aiwait() -> void:
+	var loading: LoadingScreen = _main.loading
+	if _step == 0:
+		if loading.download_shown():
+			var text := loading.download_text()
+			if not "Downloading the AI model" in text or not "0.5 GB of 2.0 GB (25%)" in text:
+				_fail("the download bar shows: " + text)
+			elif absf(loading.download_percent() - 25.0) > 0.01:
+				_fail("the bar is at %.1f%%" % loading.download_percent())
+			else:
+				_next()
+		elif loading.error_visible():
+			_fail("failed before showing the download: " + loading.error_text())
+		return
+	if loading.error_visible():
+		var text: String = loading.error_text()
+		if not str(_args["expect"]) in text:
+			_fail("the error lacks '%s': %s" % [_args["expect"], text])
+		elif _main.title.is_showing() or not _main.state.is_empty():
+			_fail("the game went on without its AI")
+		elif _main.launcher.owns_server():
+			_fail("the server is still running after the failure")
+		else:
+			_pass()
+
+
+## A build folder (--build-dir=): its own Python and app/ come first, and the
+## save goes to the per-user folder, never into the build.
+func _buildpaths() -> void:
+	var launcher: Launcher = _main.launcher
+	print("BUILD PYTHON=" + launcher.find_python())
+	print("BUILD PROJECT=" + launcher.project_dir())
+	print("BUILD SAVE=" + launcher.default_save_path())
+	print("USER DIR=" + OS.get_user_data_dir())
+	_main.title.show_python_setting(_main.launcher.build_dir == "")
+	print("PYTHON SETTING=%s" % _main.title.python_setting_shown())
+	_pass()
 
 
 func _pass() -> void:

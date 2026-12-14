@@ -5,6 +5,7 @@ path, or keep it in D:/Tools/Godot or the Downloads folder. Otherwise skipped.
 """
 
 import glob
+import json
 import os
 import socket
 import struct
@@ -20,7 +21,7 @@ from game.bridge import BridgeServer, GameBridge
 from game.content import (
     CHARACTERS, ENDING_SCREEN, GAME_TITLE, LOCATIONS, MISSING_PERSON_PORTRAIT, OBJECTIVE, OPENING, PORTRAITS,
 )
-from game.credits import SOUNDS, TEAM
+from game.credits import BUILT_WITH, SOUNDS, TEAM
 from game.engine import CASE_SOLVED_REPLY, process_action
 from game.save_lock import ALREADY_RUNNING, SaveLock
 from game.session import NEW_GAME_QUESTION
@@ -323,7 +324,7 @@ class GodotScreenTests(unittest.TestCase):
             bridge = self.scenario(
                 "ending", state, saved=True, **{"from": "68,8"}, title=ENDING_SCREEN["title"],
                 path_line=ENDING_SCREEN["path_b"], team=TEAM, author=SOUNDS[0]["author"],
-                portraits=Path(portraits).as_posix(), voss="voss_neutral.png",
+                built_with=BUILT_WITH, portraits=Path(portraits).as_posix(), voss="voss_neutral.png",
             )
         self.assertEqual(bridge.state.player_location, START)
         self.assertFalse(bridge.state.action_history)
@@ -335,7 +336,7 @@ class GodotScreenTests(unittest.TestCase):
             self.scenario(
                 "ending", played(*PATH_B[:-1]), saved=True, **{"from": "68,8"}, title=ENDING_SCREEN["title"],
                 path_line=ENDING_SCREEN["path_b"], team=TEAM, author=SOUNDS[0]["author"],
-                portraits=Path(portraits).as_posix(), voss="none",
+                built_with=BUILT_WITH, portraits=Path(portraits).as_posix(), voss="none",
             )
 
     # Part G2-D: expressions.
@@ -435,6 +436,97 @@ class GodotScreenTests(unittest.TestCase):
             with SaveLock(save):
                 self.launch("launchfail", save, f"--python={sys.executable}", f"--expect={ALREADY_RUNNING}")
             self.assertFalse(save.exists())
+
+    # Part B1-A: an exported build's own folders.
+
+    def build_paths(self, build: Path, *args: str) -> dict:
+        result = run_godot("--script", "res://tests/smoke.gd", "--", f"--port={free_port()}",
+                           "--scenario=buildpaths", "--no-launch", f"--build-dir={build.as_posix()}", *args)
+        output = result.stdout + result.stderr
+        self.assertIn("SMOKE OK", output, output)
+        self.assertEqual(errors_in(output), [], output)
+        return {line.split("=", 1)[0]: line.split("=", 1)[1].strip()
+                for line in output.splitlines() if line.startswith(("BUILD ", "USER DIR=", "PYTHON SETTING="))}
+
+    def test_a_build_uses_its_own_python_and_game_folder_first(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            build = Path(temp_dir) / "NEBULA"
+            python = build / "runtime" / "python" / "python.exe"
+            server = build / "app" / "server.py"
+            for path in (python, server):
+                path.parent.mkdir(parents=True)
+                path.write_text("")
+            found = self.build_paths(build, f"--python={sys.executable}", f"--project={REPO}")
+            self.assertEqual(Path(found["BUILD PYTHON"]), python)
+            self.assertEqual(Path(found["BUILD PROJECT"]), server.parent)
+            self.assertEqual(found["PYTHON SETTING"], "false", "a build shows the Python path setting")
+
+    def test_a_build_without_its_own_python_falls_back_to_the_setting(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            found = self.build_paths(Path(temp_dir), f"--python={sys.executable}")
+            self.assertEqual(Path(found["BUILD PYTHON"]), Path(sys.executable))
+
+    def test_a_build_keeps_its_save_in_the_per_user_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            found = self.build_paths(Path(temp_dir))
+        user_dir = Path(found["USER DIR"])
+        self.assertEqual(user_dir.name, "NEBULA")
+        self.assertNotIn("app_userdata", user_dir.parts)
+        self.assertEqual(Path(found["BUILD SAVE"]), user_dir / "saves" / "game_state.json")
+        self.assertNotIn(Path(temp_dir), Path(found["BUILD SAVE"]).parents)
+        self.assertNotIn(REPO, Path(found["BUILD SAVE"]).parents)
+
+    # Part B1-C: a build waits for its required AI.
+
+    FAKE_BUILD_SERVER = """
+import json, pathlib, sys, time
+sys.stdout.reconfigure(encoding="utf-8")
+pathlib.Path(__file__).with_name("args.json").write_text(json.dumps(
+    {"argv": sys.argv[1:], "no_bytecode": sys.flags.dont_write_bytecode}))
+def line(tag, **fields):
+    print(tag, json.dumps(fields), flush=True)
+line("NEBULA-PROGRESS", status="Starting the local AI…", completed=0, total=0)
+line("NEBULA-PROGRESS", status="Downloading the AI model (first launch only)…",
+     completed=500000000, total=2000000000)
+time.sleep(3)
+line("NEBULA-ERROR", kind=%r, message=%r)
+"""
+
+    def ai_wait(self, kind: str, message: str, expect: str) -> list:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            build = Path(temp_dir) / "NEBULA"
+            server_file = build / "app" / "server.py"
+            server_file.parent.mkdir(parents=True)
+            server_file.write_text(self.FAKE_BUILD_SERVER % (kind, message), encoding="utf-8")
+            save = Path(temp_dir) / "user" / "saves" / "game_state.json"
+            self.launch("aiwait", save, f"--build-dir={build.as_posix()}", f"--python={sys.executable}",
+                        f"--expect={expect}")
+            started = json.loads((server_file.parent / "args.json").read_text())
+            args = started["argv"]
+            self.assertFalse(save.exists())
+            self.assertEqual(started["no_bytecode"], 1, "the build's Python may write caches into the build")
+            self.assertEqual(list(build.rglob("__pycache__")), [])
+        self.assertIn("--require-ai", args)
+        self.assertEqual(Path(args[args.index("--ollama") + 1]), build / "runtime" / "ollama" / "ollama.exe")
+        self.assertEqual(Path(args[args.index("--save-path") + 1]), save)
+        return args
+
+    def test_a_build_shows_the_model_download_then_a_failed_download(self) -> None:
+        self.ai_wait("ai_download", "The AI model (llama3.2:3b) could not be downloaded: offline",
+                     "The AI model couldn't be downloaded")
+
+    def test_a_build_explains_when_its_ai_cannot_start(self) -> None:
+        self.ai_wait("ai_start", "The local AI (Ollama) did not answer in time.", "The AI couldn't start")
+
+    def test_a_build_explains_when_the_pc_lacks_ram_or_disk(self) -> None:
+        self.ai_wait("ai_resources", "This model requires at least 8 GB RAM; detected 4 GB.",
+                     "This PC doesn't meet the AI's needs")
+
+    def test_a_build_missing_its_files_says_to_unzip_again(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            save = Path(temp_dir) / "game_state.json"
+            self.launch("launchfail", save, f"--build-dir={Path(temp_dir).as_posix()}",
+                        "--expect=Some of NEBULA's files are missing")
 
     def test_screen_explains_when_the_server_is_not_running(self) -> None:
         with socket.socket() as probe:

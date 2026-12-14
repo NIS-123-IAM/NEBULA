@@ -62,3 +62,12 @@ taken from 45% of the way in, mixed down to mono, resampled to 22,050 Hz
 
 SHA-256 (first 16 hex digits): `rain_loop.ogg` ae578791d46218d1,
 `rain_thunder.ogg` 9499fd1aefa3b5d8, `wind_loop.wav` 24c0146bb99dceec.
+
+## The local AI (playtest builds)
+
+NEBULA is **Built with Llama**. The playtest build downloads Meta's Llama 3.2
+(`llama3.2:3b`) through Ollama on first launch. Llama 3.2 is licensed under the
+Llama 3.2 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved.
+The build ships that license, its NOTICE file and the licenses of Ollama, Python
+and Godot in its `licenses/` folder (see `licenses/README.md`), and the ending
+credits show "Built with Llama" (`game/credits.py`).

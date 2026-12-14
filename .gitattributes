@@ -2,3 +2,6 @@
 # tree stops a headless import from showing them as modified.
 project.godot text eol=lf
 *.import text eol=lf
+
+# Third-party license texts are kept exactly as published, trailing spaces included.
+licenses/*.txt -whitespace
