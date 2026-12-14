@@ -213,6 +213,14 @@ CHARACTERS = {
                     "could have been", "sounded like the", "its just", "it was just",
                     # Found in live probing: he invented how the sound was made.
                     "the counter", "falling", "fell", "dropped", "hitting", "onto a surface",
+                    # Found in a live probe: "The bell sound was just the front door."
+                    "was just", "just the door", "just the front door", "was the door",
+                    "was the front door", "came from the door", "came from the front door",
+                    # Found in the same probe: guesses that the bell was the clinic's own things.
+                    "assumed", "assume", "maybe the", "were just", "clinics keys", "clinics own",
+                    "clinics old", "log system",
+                    # Agreeing with the player's own guess, or making the bell a fixture.
+                    "possibility", "i suppose", "always been", "been there",
                 ),
             },
         ),
