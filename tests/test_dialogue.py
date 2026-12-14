@@ -500,9 +500,19 @@ class BellClueTests(unittest.TestCase):
         "It was probably the door chime, honestly.",
         "It was a small, metallic sound, like a key ring falling onto a surface.",
         "It was a small, metallic sound, like a key ring hitting the counter.",
+        # Found by a live probe with another model.
+        "The bell sound was just the front door. I don't know who it was, but it wasn't Voss.",
+        "That bell? It was just the door, nothing more.",
+        "The jingling came from the front door, that's all.",
+        "I don't know, it was a small bell, like keys. I just assumed it was the clinic's old visitor log system.",
+        "Maybe the clinic's keys, I mean, visitor log system, were just making a noise.",
+        "That's a possibility, I suppose, but I've never seen anyone use that bell before. "
+        "It's always been just... there, I guess.",
     )
     TRUTHFUL = (
         "I heard the front door, and a little bell, like keys. I don't know whose it was.",
+        "I heard a bell near the front door, but I don't know who made it.",
+        "The bell was near the front door... but I don't know who it was. I just heard it.",
         "The storm cut the power, and I was in the back room the whole time.",
         "Sorry, I... the equipment's been acting up since the storm.",
     )
