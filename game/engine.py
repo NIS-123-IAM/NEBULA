@@ -11,6 +11,7 @@ from game.ai.manager import AIManager
 from game.content import (
     CHARACTERS,
     CONFRONTATIONAL_WORDS,
+    CONFRONTATIONAL_WORDS_HI,
     ENDING,
     LOCATIONS,
     MISSING_PERSON,
@@ -19,6 +20,7 @@ from game.content import (
     STORY_BEATS,
 )
 from game.dialogue import character_line
+from game.hinglish import has_negated_request, has_term
 from game.knowledge import CLUE_IDS
 from game.language import tr
 from game.models import Action, ActionRecord, GameState
@@ -983,7 +985,7 @@ def _conversation_tone(raw_text: str) -> str:
     pressed = any(
         re.search(rf"(?<![a-z0-9]){re.escape(_normalize(word))}(?![a-z0-9])", text)
         for word in CONFRONTATIONAL_WORDS
-    )
+    ) or any(has_term(raw_text, word) for word in CONFRONTATIONAL_WORDS_HI)
     return "pressed" if pressed else "calm"
 
 
@@ -1554,7 +1556,10 @@ def _has_negated_action_intent(raw_text: str) -> bool:
     is held for clarification rather than partially executed.
     """
     clauses = re.split(r"[.!?;\n]+", raw_text)
-    return any(_NEGATION.search(clause) and _ACTION_WORD.search(clause) for clause in clauses)
+    return any(
+        (_NEGATION.search(clause) and _ACTION_WORD.search(clause)) or has_negated_request(clause)
+        for clause in clauses
+    )
 
 
 _FALLBACK_ACTION_PATTERNS = (

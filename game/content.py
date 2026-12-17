@@ -289,6 +289,13 @@ CONFRONTATIONAL_WORDS = (
     "liar", "guilty", "confront", "threaten", "admit", "confess", "hiding", "culprit",
     "your fault", "did it", "did something",
 )
+# The same in Hinglish ("aap jhooth bol rahe ho"), in any common spelling.
+CONFRONTATIONAL_WORDS_HI = (
+    "jhooth*", "jhut*", "chhupa", "chhupa*", "chhipa*", "doshi", "mujrim", "gunehgar", "apradhi",
+    "kasoor*", "ilzaam*", "dhamki", "kabool*", "qubool*", "kubool*", "aapki galti", "tumhari galti",
+    "teri galti", "aapne kiya", "aapne hi kiya", "tumne kiya", "tumne hi kiya", "aapne kuch kiya",
+    "tumne kuch kiya", "sach batao", "sach bolo", "sach bataiye", "sach sach",
+)
 
 # Designer-written story beats. Python decides when each happens (game/story.py);
 # the AI never writes them. Each beat's text becomes a claim by its character.
