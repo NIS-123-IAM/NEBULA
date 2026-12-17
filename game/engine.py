@@ -1035,6 +1035,7 @@ def _fire_beat(state: GameState, beat_id: str) -> list[str]:
         if location_id == MISSING_PERSON["location"] and _normalize(place) not in _normalize(beat["text"]):
             lines.append(tr(
                 "{name} tells you where {missing} is: the {place}.",
+                female=CHARACTERS[character_id]["gender"] == "female",
                 name=CHARACTERS[character_id]["name"], missing=MISSING_PERSON["short_name"], place=place,
             ))
         gates = [LOCATIONS[other]["name"] for other in open_connections(state, location_id)]

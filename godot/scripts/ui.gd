@@ -57,6 +57,14 @@ static func say(text: String) -> String:
 	return "\n".join(lines)
 
 
+## A label about one person: Hindi verbs follow their gender, so it may have a
+## second version for a woman (the same key game/language.py uses).
+static func about(text: String, female: bool) -> String:
+	var key := text + " (female speaker)"
+	var said := String(TranslationServer.translate(key))
+	return said if female and said != key else String(TranslationServer.translate(text))
+
+
 static func language_name(code: String) -> String:
 	for entry in LANGUAGES:
 		if entry[0] == code:

@@ -190,7 +190,8 @@ Choices used throughout, which you can overrule once for all lines:
 | `msg.035` | I couldn't resolve every part of that request. Please clarify the complete action sequence. | Is baat ka har hissa samajh nahi aaya. Please poore actions ek ke baad ek bataiye. |  |
 | `msg.036` | , then· | , phir· |  |
 | `msg.037` | I'm not sure who you mean. Name them, for example 'where is {name}?' | Samajh nahi aaya aap kiski baat kar rahe hain. Naam lijiye, jaise 'where is {name}?' |  |
-| `msg.038` | {name} tells you where {missing} is: the {place}. | {name} se aapko pata chalta hai ki {missing} kahan hain: {place}. |  |
+| `msg.038` | {name} tells you where {missing} is: the {place}. | {name} batata hai ki {missing} kahan hain: {place}. | For a man (Sami, Orin). |
+| `msg.038.f` | {name} tells you where {missing} is: the {place}. (female speaker) | {name} batati hai ki {missing} kahan hain: {place}. | For a woman (Mara). |
 | `msg.039` | You haven't moved. | Aap kahin nahi gaye. |  |
 | `msg.040` | ·or· | ·ya· |  |
 | `msg.041` | You resume your search in {place}. | Aap apni talaash {place} se aage badhate hain. |  |
@@ -258,7 +259,8 @@ Choices used throughout, which you can overrule once for all lines:
 | `label.028` | Begin | Shuru karein |  |
 | `label.029` | Enter, Space, E or Esc | Enter, Space, E ya Esc |  |
 | `label.030` | You: | Aap: |  |
-| `label.031` | thinking | jawaab aa raha hai |  |
+| `label.031` | thinking | soch raha hai | For a man (Sami, Orin). |
+| `label.031.f` | thinking (female speaker) | soch rahi hai | For a woman (Mara). |
 | `label.032` | Type what you say, then press Enter | Jo kehna hai type kijiye, phir Enter dabaiye |  |
 | `label.033` | Say | Bolein |  |
 | `label.034` | Show ▾ | Dikhayein ▾ |  |

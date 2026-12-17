@@ -26,6 +26,7 @@ import game.engine as engine  # noqa: E402
 import game.frontend as frontend  # noqa: E402
 import game.hints as hints  # noqa: E402
 import game.session as session  # noqa: E402
+from game.language import FEMALE  # noqa: E402
 from game.save_lock import ALREADY_RUNNING  # noqa: E402
 
 REVIEW = REPO / "HINGLISH-REVIEW.md"
@@ -42,6 +43,9 @@ NOT_SHOWN = {
     "The interpretation only repeated the request.",
     "Clarification required; no world state was changed.",
 }
+
+# Lines whose Hindi verb follows the person they are about: each has a second row for a woman.
+BY_GENDER = ("{name} tells you where {missing} is: the {place}.", "thinking")
 
 # The Godot screen's own labels (Python's texts never appear here).
 LABELS = (
@@ -170,7 +174,9 @@ def label_lines() -> dict[str, str]:
 
 
 def all_lines() -> dict[str, str]:
-    return {**story_lines(), **message_lines(), **label_lines()}
+    lines = {**story_lines(), **message_lines(), **label_lines()}
+    women = {f"{key}.f": text + FEMALE for key, text in lines.items() if text in BY_GENDER}
+    return {**lines, **women}
 
 
 def to_cell(text: str) -> str:

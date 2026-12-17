@@ -52,7 +52,16 @@ def use_language(language: Any) -> Iterator[None]:
         _LANGUAGE.reset(token)
 
 
-def tr(text: str, **values: Any) -> str:
+# Hindi verbs follow the speaker: a line may have a second version, under its English
+# text with this added, for when a woman says or does it.
+FEMALE = " (female speaker)"
+
+
+def tr(text: str, female: bool = False, **values: Any) -> str:
     """The text in the player's language, with {names} filled in."""
-    shown = CATALOG.get(text, text) if is_hinglish() else text
+    shown = text
+    if is_hinglish():
+        shown = CATALOG.get(text, text)
+        if female:
+            shown = CATALOG.get(text + FEMALE, shown)
     return shown.format(**values) if values else shown

@@ -34,6 +34,10 @@ Each character speaks only from their own knowledge and never reveals what they 
 | Orin Bell | Observatory keeper, Hilltop Observatory | Curious and reserved; catalogs every signal | Everything: the signal's bearing, the trip north, where Voss is now. | All of it. He tore the log page and says the signal's source is "unclear". |
 | Dr. Elian Voss | Missing scientist, Old Relay Station | Driven and secretive about his work | The signal is "not from anywhere on Earth". | Found only at the end. |
 
+### Gender
+
+Hindi verbs follow the speaker's gender, so every Hinglish line, the designer's and the AI's, must match it. Mara Vale is a woman ("main dekh rahi thi"). Sami Reed, Orin Bell and Dr. Voss are men ("main dekh raha tha"); people speak of Dr. Voss respectfully ("woh aaye the").
+
 ### Speaking styles
 
 Each character sounds different, in AI lines and designer lines alike. The AI director follows these notes for every line.

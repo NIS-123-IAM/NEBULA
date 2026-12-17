@@ -41,7 +41,8 @@ class WorldStateTests(BridgeTestCase):
         self.assertEqual(
             state["characters"],
             [
-                {"id": cid, "name": c["name"], "location": c["location"], "expression": PORTRAITS[cid]["default"]}
+                {"id": cid, "name": c["name"], "location": c["location"], "gender": c["gender"],
+                 "expression": PORTRAITS[cid]["default"]}
                 for cid, c in CHARACTERS.items()
             ],
         )

@@ -58,6 +58,32 @@ class TranslateTests(unittest.TestCase):
         self.assertEqual(tr("You said {item}.", item="{name} {0}"), "You said {name} {0}.")
 
 
+class GenderTests(unittest.TestCase):
+    def test_a_line_about_a_person_follows_their_gender(self) -> None:
+        line = "{name} tells you where {missing} is: the {place}."
+        values = {"missing": "Dr. Voss", "place": "Old Relay Station"}
+        with mock.patch.dict(language.CATALOG, reviewed()):
+            self.assertEqual(tr(line, female=True, name="Mara Vale", **values),
+                             "Mara Vale tells you where Dr. Voss is: the Old Relay Station.")
+            with use_language("hi"):
+                self.assertIn("Mara Vale batati hai", tr(line, female=True, name="Mara Vale", **values))
+                self.assertIn("Orin Bell batata hai", tr(line, name="Orin Bell", **values))
+
+    def test_a_line_with_one_version_is_used_for_everyone(self) -> None:
+        with mock.patch.dict(language.CATALOG, {"Hello.": "Namaste."}), use_language("hi"):
+            self.assertEqual(tr("Hello.", female=True), "Namaste.")
+
+    def test_designer_lines_use_their_speakers_own_verb_forms(self) -> None:
+        catalog = reviewed()
+        wrong = {"female": r"\b(?:raha|\w+ta|gaya|chuka|sakta|\w+unga)(?: hoon| tha)?\b(?<! ta)",
+                 "male": r"\b(?:rahi|karti|bata[ti]{2}|gayi|chuki|sakti|\w+ungi) (?:hoon|thi)\b"}
+        for person in CHARACTERS.values():
+            for line in (person["dialogue"], *person["lines"], *person["unsure_lines"]):
+                for part in re.split(r"[.,?]", catalog[line]):
+                    if re.search(r"\b(?:main|maine|hoon)\b", part, re.IGNORECASE):
+                        self.assertNotRegex(part, wrong[person["gender"]], catalog[line])
+
+
 class SameGameTests(unittest.TestCase):
     def test_both_paths_play_the_same_in_hinglish_with_no_english_left(self) -> None:
         catalog = reviewed()

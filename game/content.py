@@ -86,6 +86,8 @@ LOCATIONS = {
 CHARACTERS = {
     "mara_vale": {
         "name": "Mara Vale",
+        # Hindi verbs follow it (story: Gender).
+        "gender": "female",
         "role": "Town coordinator",
         "location": "town_square",
         "profile": "Practical and watchful; she organizes the town during emergencies.",
@@ -137,6 +139,7 @@ CHARACTERS = {
     },
     "sami_reed": {
         "name": "Sami Reed",
+        "gender": "male",
         "role": "Clinic technician",
         "location": "clinic",
         "profile": "Patient and precise; Sami maintains the clinic's equipment.",
@@ -227,6 +230,7 @@ CHARACTERS = {
     },
     "orin_bell": {
         "name": "Orin Bell",
+        "gender": "male",
         "role": "Observatory keeper",
         "location": "observatory",
         "profile": "Curious and reserved; Orin catalogs every signal the observatory receives.",

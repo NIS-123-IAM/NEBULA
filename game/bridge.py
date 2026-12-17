@@ -111,6 +111,7 @@ class GameBridge:
             "characters": [
                 {
                     "id": person_id, "name": person["name"], "location": person["location"],
+                    "gender": person["gender"],
                     "expression": expression_for(state, person_id),
                 }
                 for person_id, person in CHARACTERS.items()

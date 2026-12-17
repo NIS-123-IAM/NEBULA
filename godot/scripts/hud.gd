@@ -58,6 +58,7 @@ var _portrait: TextureRect
 var _portrait_path := ""
 var _thinking: Label
 var _thinking_time := 0.0
+var _dialogue_female := false
 var _brightness: HSlider
 var _volume: HSlider
 var _flashing_toggle: CheckButton
@@ -129,7 +130,9 @@ func set_status(text: String) -> void:
 
 # Dialogue.
 
-func open_dialogue(person_id: String, person_name: String, expression: String = "neutral") -> void:
+func open_dialogue(person_id: String, person_name: String, expression: String = "neutral",
+		female: bool = false) -> void:
+	_dialogue_female = female
 	dialogue_open = true
 	dialogue_person = person_id
 	_dialogue_name.text = person_name
@@ -191,7 +194,7 @@ func thinking_shown() -> bool:
 func _process(delta: float) -> void:
 	if _thinking.visible:
 		_thinking_time += delta
-		_thinking.text = tr("thinking") + ".".repeat(1 + int(_thinking_time * 3.0) % 3)
+		_thinking.text = Ui.about("thinking", _dialogue_female) + ".".repeat(1 + int(_thinking_time * 3.0) % 3)
 
 
 func close_dialogue() -> void:

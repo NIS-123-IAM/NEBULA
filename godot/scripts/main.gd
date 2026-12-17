@@ -345,7 +345,8 @@ func interact() -> void:
 		return
 	var item_id: String = _focus.get_meta("id")
 	if _focus.get_meta("kind") == "person":
-		hud.open_dialogue(item_id, str(_focus.get_meta("label")), _current_expression(item_id))
+		hud.open_dialogue(item_id, str(_focus.get_meta("label")), _current_expression(item_id),
+			_is_woman(item_id))
 		_request("talk", "/action", {"kind": "talk", "target": item_id, "via": "interact"})
 	else:
 		_request("spot", "/action", {"kind": _focus.get_meta("action"), "via": "interact"})
@@ -477,6 +478,11 @@ func _current_expression(person_id: String) -> String:
 		if person.get("id", "") == person_id:
 			return str(person.get("expression", "neutral"))
 	return "neutral"
+
+
+func _is_woman(person_id: String) -> bool:
+	return state.get("characters", []).any(func(person: Dictionary) -> bool:
+		return person.get("id", "") == person_id and person.get("gender", "") == "female")
 
 
 ## The face the server says the character in the dialogue now shows.

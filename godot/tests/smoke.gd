@@ -1202,6 +1202,8 @@ func _language() -> void:
 				_fail("the button still reads '%s'" % title.language_text())
 			elif title._settings_button.atr(title._settings_button.text) != "Settings (hi)":
 				_fail("the labels did not change")
+			elif not _thinking_follows_the_speaker():
+				_fail("'thinking' does not follow the speaker's gender")
 			else:
 				title.press("New Game")
 				_next()
@@ -1225,3 +1227,14 @@ func _language() -> void:
 				_fail("the Story button still has the old language")
 				return
 			_pass()
+
+
+func _thinking_follows_the_speaker() -> bool:
+	var hinglish := TranslationServer.get_translation_object("hi")
+	hinglish.add_message("thinking", "soch raha hai")
+	hinglish.add_message("thinking (female speaker)", "soch rahi hai")
+	for person in _main.state["characters"]:
+		var wanted := "soch rahi hai" if person["gender"] == "female" else "soch raha hai"
+		if Ui.about("thinking", _main._is_woman(person["id"])) != wanted:
+			return false
+	return true
