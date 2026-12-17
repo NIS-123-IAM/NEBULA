@@ -2,7 +2,8 @@ NEBULA: Lumen - playtest build {version}
 by Corelight Games. Built with Llama.
 
 A storm-night mystery in the town of Lumen. You talk to people by typing;
-a local AI on your own PC gives them their words.
+a local AI on your own PC gives them their words (in English; see
+LANGUAGE below for Hinglish).
 
 
 WHAT YOUR PC NEEDS
@@ -48,6 +49,22 @@ CONTROLS
   Pause menu (settings, quit) ..... Esc
 Mouse and touch work too: the on-screen buttons do the same things.
 Brightness, volume, "reduce flashing" and touch controls are in Settings.
+
+
+LANGUAGE: ENGLISH OR HINGLISH
+Press the "Language" button on the title screen, in Settings, or in the
+pause menu (Esc) to switch between English and Hinglish (Hindi in English
+letters). You can switch at any time, even in the middle of a game: your
+save and your progress stay the same, and the game remembers your choice.
+
+- In English, the AI writes what the characters say.
+- In Hinglish, the characters use lines we wrote ourselves, not the AI.
+  They pick a line that fits what you mention, so answers come quickly,
+  but they are less varied than in English.
+- In Hinglish mode you can type to the characters in Hinglish or English.
+  Any common spelling is fine. Please use English letters.
+
+The game still needs its AI model on the first launch, in either language.
 
 
 YOUR SAVE
