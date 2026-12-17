@@ -14,6 +14,7 @@ signal brightness_changed(value: float)
 signal volume_changed(value: float)
 signal reduce_flashing_changed(enabled: bool)
 signal python_path_changed(path: String)
+signal language_changed(code: String)
 signal update_check_changed(enabled: bool)
 signal download_pressed(url: String)
 
@@ -26,6 +27,9 @@ var _continue_note: Label
 var _new_game: Button
 var _settings_button: Button
 var _quit: Button
+var _language: Button
+var _settings_language: Button
+var _language_code := "en"
 var _confirm: PanelContainer
 var _confirm_text: Label
 var _yes: Button
@@ -40,6 +44,7 @@ var _update_row: HBoxContainer
 var _update_text: Label
 var _download: Button
 var _update_url := ""
+var _update_version := ""
 var _python: LineEdit
 var _python_row: HBoxContainer
 var _back: Button
@@ -74,7 +79,7 @@ func show_title(data: Dictionary) -> void:
 
 func hide_title() -> void:
 	visible = false
-	for button in [_continue, _new_game, _settings_button, _quit, _yes, _no, _back]:
+	for button in [_continue, _new_game, _settings_button, _language, _quit, _yes, _no, _back]:
 		button.release_focus()
 
 
@@ -90,11 +95,29 @@ func version_text() -> String:
 	return _version.text
 
 
+## Show which language is chosen, in the menu and in Settings.
+func set_language(code: String) -> void:
+	_language_code = code
+	_language.text = tr("Language: %s") % Ui.language_name(code)
+	_settings_language.text = _language.text
+	if _update_url != "":
+		_update_text.text = tr("Version %s is available.") % _update_version
+
+
+func language_text() -> String:
+	return _language.text
+
+
+func _next_language() -> void:
+	language_changed.emit(Ui.next_language(_language_code))
+
+
 ## A newer release, as the server found it. The link was checked by the server
 ## and is only ever a GitHub releases page; nothing is downloaded here.
 func show_update(version: String, url: String) -> void:
 	_update_url = url
-	_update_text.text = "Version %s is available." % version
+	_update_version = version
+	_update_text.text = tr("Version %s is available.") % version
 	_update_row.visible = visible and _menu.visible
 	_link_menu()
 
@@ -148,7 +171,7 @@ func focused_button() -> String:
 
 
 func set_busy(busy: bool) -> void:
-	for button in [_continue, _new_game, _settings_button, _yes, _no]:
+	for button in [_continue, _new_game, _settings_button, _language, _settings_language, _yes, _no]:
 		button.disabled = busy
 
 
@@ -173,7 +196,7 @@ func set_settings(touch: bool, brightness: float, volume: float, reduce_flashing
 
 ## Press a menu button as a click would. For the tests.
 func press(button_text: String) -> void:
-	for button in [_continue, _new_game, _settings_button, _quit, _yes, _no, _back, _download]:
+	for button in [_continue, _new_game, _settings_button, _language, _quit, _yes, _no, _back, _download]:
 		if button.text == button_text and button.is_visible_in_tree():
 			button.pressed.emit()
 			return
@@ -181,7 +204,7 @@ func press(button_text: String) -> void:
 
 ## Tap a menu button, as a finger would. For the tests.
 func tap(button_text: String) -> void:
-	for button in [_continue, _new_game, _settings_button, _quit, _yes, _no, _back, _download]:
+	for button in [_continue, _new_game, _settings_button, _language, _quit, _yes, _no, _back, _download]:
 		if button.text == button_text and button.is_visible_in_tree():
 			var touch := InputEventScreenTouch.new()
 			touch.pressed = true
@@ -267,6 +290,7 @@ func _build() -> void:
 	_menu.add_child(_continue_note)
 	_new_game = _menu_button("New Game", func() -> void: new_game_pressed.emit())
 	_settings_button = _menu_button("Settings", _open_settings)
+	_language = _menu_button("", _next_language)
 	_quit = _menu_button("Quit", func() -> void: quit_pressed.emit())
 
 	# A newer release: its version and a button that opens its GitHub page.
@@ -312,6 +336,9 @@ func _build() -> void:
 	var heading := Ui.label("Settings", 26)
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(heading)
+	_settings_language = Ui.button("", _next_language, 260)
+	_settings_language.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(_settings_language)
 	_brightness = _slider(box, "Brightness", func(value: float) -> void: brightness_changed.emit(value))
 	_volume = _slider(box, "Volume", func(value: float) -> void: volume_changed.emit(value))
 	_flashing_toggle = CheckButton.new()
@@ -345,7 +372,7 @@ func _build() -> void:
 
 ## Up and Down move through the menu, and to Download when a newer release is out.
 func _link_menu() -> void:
-	var buttons: Array = [_continue, _new_game, _settings_button, _quit]
+	var buttons: Array = [_continue, _new_game, _settings_button, _language, _quit]
 	if _update_url != "":
 		buttons.append(_download)
 	Ui.link_column(buttons)

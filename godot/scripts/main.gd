@@ -56,6 +56,9 @@ var _title_time := 0.0
 var _check_updates := true
 var _update_asked := false
 var _update_polls := 0
+## The player's language, and whether the state on screen is still in the old one.
+var _language := "en"
+var _language_stale := false
 ## The settings file; the tests pass their own with "-- --settings-file=PATH".
 var settings_path := SETTINGS_PATH
 
@@ -99,6 +102,7 @@ func _ready() -> void:
 	hud.brightness_changed.connect(_set_brightness)
 	hud.volume_changed.connect(_set_volume)
 	hud.reduce_flashing_changed.connect(_set_reduce_flashing)
+	hud.language_changed.connect(_set_language)
 
 	title = TitleScreen.new()
 	title.name = "Title"
@@ -112,6 +116,7 @@ func _ready() -> void:
 	title.brightness_changed.connect(_set_brightness)
 	title.volume_changed.connect(_set_volume)
 	title.reduce_flashing_changed.connect(_set_reduce_flashing)
+	title.language_changed.connect(_set_language)
 	title.update_check_changed.connect(_set_update_check)
 	title.download_pressed.connect(open_download)
 	title.python_path_changed.connect(func(path: String) -> void:
@@ -158,6 +163,7 @@ func _ready() -> void:
 	add_child(client)
 	client.replied.connect(_on_replied)
 	client.unreachable.connect(_on_unreachable)
+	client.language = _language
 	update_client = BridgeClient.new()
 	update_client.name = "UpdateClient"
 	add_child(update_client)
@@ -328,7 +334,7 @@ func _update_focus() -> void:
 	if _focus == null:
 		hud.set_prompt("")
 	elif _focus.get_meta("kind") == "person":
-		hud.set_prompt("E: Talk to " + str(_focus.get_meta("label")))
+		hud.set_prompt(tr("E: Talk to") + " " + str(_focus.get_meta("label")))
 	else:
 		hud.set_prompt("E: " + str(_focus.get_meta("label")))
 
@@ -402,6 +408,11 @@ func _on_replied(_path: String, ok: bool, _status: int, data: Dictionary) -> voi
 
 	var was_solved: bool = state.get("case_solved", false)
 	match kind:
+		"language":
+			# The same game in the other language: nothing moved or happened.
+			_story = str(data.get("story", _story))
+			_apply_state(data["state"], false)
+			return
 		"title":
 			_hide_loading()
 			_apply_state(data["state"], true)
@@ -494,6 +505,8 @@ func _show_opening(data: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
+	if _language_stale and not client.busy and not loading.is_showing():
+		_language_stale = not _request("language", "/state", {}, true)
 	if title.is_showing():
 		# A slow drift over the town, behind the title.
 		_title_time += delta
@@ -558,9 +571,9 @@ func _describe_place() -> void:
 func _show_status() -> void:
 	if state.is_empty():
 		return
-	var status := "Case solved" if state.get("case_solved", false) else ""
+	var status := tr("Case solved") if state.get("case_solved", false) else ""
 	if not state.get("ai_available", false):
-		status += (" · " if status != "" else "") + "local AI off"
+		status += (" · " if status != "" else "") + tr("local AI off")
 	hud.set_status(status)
 
 
@@ -624,6 +637,8 @@ func _load_settings() -> void:
 	var volume := float(config.get_value("audio", "volume", DEFAULT_VOLUME))
 	var reduce_flashing := bool(config.get_value("display", "reduce_flashing", false))
 	_check_updates = bool(config.get_value("updates", "check", true))
+	var language := str(config.get_value("interface", "language", "en"))
+	_use_language(language if language == "hi" else "en")
 	hud.set_touch_controls(touch)
 	hud.set_settings(brightness, volume, reduce_flashing)
 	atmosphere.set_brightness(brightness)
@@ -680,6 +695,23 @@ static func is_releases_page(url: String) -> bool:
 		if bad in url:
 			return false
 	return url == RELEASES_PAGE or url.begins_with(RELEASES_PAGE + "/")
+
+
+## Switch language at any time. Python sends the same state again in that language;
+## lines already said stay as they were said.
+func _set_language(code: String) -> void:
+	_use_language(code)
+	_save_setting("interface", "language", code)
+	_language_stale = not state.is_empty()
+
+
+func _use_language(code: String) -> void:
+	_language = code
+	Ui.use_language(code)
+	if client != null:
+		client.language = code
+	title.set_language(code)
+	hud.set_language(code)
 
 
 func _set_brightness(value: float) -> void:
