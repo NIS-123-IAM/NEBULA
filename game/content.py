@@ -134,6 +134,12 @@ CHARACTERS = {
             "never been one for old maps", "never seen the old maps", "digital maps",
             "never been to lumen",
         ),
+        # The same rules for her Hinglish lines (spelling variants are matched by game/hinglish.py).
+        "never_says_hi": (
+            "doshi", "mujrim", "gunehgar", "apradhi", "kasoorvar", "jhooth bol raha", "jhooth bol rahe",
+            "jhooth bolta", "jhooth bolte", "chhupa raha", "chhupa rahe", "usi ne kiya",
+            "purane map nahi", "purane maps nahi", "koi map nahi", "lumen kabhi nahi",
+        ),
         # Things she knows: a line naming one while denying knowledge is blocked.
         "known_topics": ("map", "maps"),
     },
@@ -201,6 +207,19 @@ CHARACTERS = {
             "door chime", "doorbell", "door bell", "bell on the door", "door jingles",
             "wind chime",
         ),
+        # The same rules for his Hinglish lines.
+        "never_says_hi": (
+            "jaate dekha", "jaate hue dekha", "jaate huye dekha", "jaate hue bhi dekha", "nikalte dekha",
+            "nikalte hue dekha", "akele gaye", "akele chale gaye", "akele nikle", "maine phaad*",
+            "maine hi phaad*", "kuch nahi suna", "kuch bhi nahi suna", "kuch suna nahi", "awaaz nahi suni",
+            "awaaz nahi thi", "awaaz nahi aayi", "koi nahi aaya", "kuch ajeeb nahi", "woh nahi gaye",
+            "woh gaye nahi", "kabhi nahi gaye", "yahin ruke", "mere saath the", "mere saath back room",
+            "darwaze ki ghanti", "door ki ghanti", "storage ki", "counter par",
+            # Found in a live probe: he denied the bell he heard.
+            "ghanti nahi", "ghanti ko nahi", "ghanti suni nahi", "ghanti suni hi nahi", "ghanti kabhi nahi",
+            "ghanti ki awaaz nahi", "koi ghanti nahi", "kisi bhi ghanti", "bell nahi", "bell ko nahi",
+            "bell suna nahi", "bell suni nahi",
+        ),
         # Explanations that are fine alone but explain the bell away when it is mentioned.
         "unexplained": (
             {
@@ -224,6 +243,16 @@ CHARACTERS = {
                     "clinics old", "log system",
                     # Agreeing with the player's own guess, or making the bell a fixture.
                     "possibility", "i suppose", "always been", "been there",
+                ),
+                "topic_hi": ("ghanti*", "chaabi*", "key ring", "bell", "keys", "khanak*", "=jhankaar*",
+                             "=jhankar*", "baji", "bajti"),
+                "explanations_hi": (
+                    "storm ki", "storm ke", "storm se", "storm thi", "toofan*", "hawa", "hawaon", "shayad",
+                    "lagta hai", "ho sakta hai", "ho sakti hai", "hogi", "hoga", "honge", "meri ghanti",
+                    "meri chaabi*", "meri hi", "hamari", "clinic ki", "clinic ke", "storage", "counter",
+                    "gir gayi", "giri", "girne", "generator ki", "generator ke", "generator se",
+                    "generator ko", "equipment", "monitor", "phone", "patient*", "darwaza hi", "door hi",
+                    "matlab nahi", "bas door", "bas darwaz*", "sirf door", "sirf darwaz*",
                 ),
             },
         ),
@@ -270,6 +299,13 @@ CHARACTERS = {
         "cover_facts": (
             "Your cover story: a signal came in around the time Dr. Voss vanished, and its "
             "source is unclear.",
+        ),
+        # What his cover story must not say in Hinglish, from live probes: that he was at
+        # the clinic, or with Dr. Voss, on the night of the storm.
+        "cover_never_says_hi": (
+            "main us raat", "main uss raat", "main raat bhar", "main clinic", "main bhi clinic",
+            "main bhi wahan", "main bhi wahin", "hum dono", "main unke saath", "main uske saath",
+            "main voss ke saath", "main dr voss ke saath", "main elian ke saath",
         ),
         # Confronted with too little evidence to confess, by how much he faces.
         "deflections": (
@@ -356,11 +392,21 @@ SECRETS = (
             "hilltop",
             "higher up", "abandoned", "wilderness",
         ),
+        "terms_hi": (
+            "=uttar", "=uttari", "utar ki taraf", "utar taraf", "dakshin", "purab",
+            "poorab", "pashchim", "disha", "pahad*", "pahar*", "raasta", "raaste", "raaston", "pagdandi", "jungle", "jangal*", "upar", "oonchai*", "ooncha",
+            "oonchi", "phansa", "phanse", "phans gaye", "phas gaye", "atke hue", "zakhmi", "ghayal", "chot",
+            "takhna", "takhne", "moch", "khandar*", "veeran", "sunsaan", "us taraf", "us or", "doob*",
+        ),
     },
     {
         "id": "orin_trip",
         "known_by": ("Orin Bell's confession",),
         "terms": ("promise", "promised", "left him", "went with", "took him", "walked him", "tore"),
+        "terms_hi": (
+            "vaada*", "vachan", "chhod aaya", "chhod diya", "chhod kar", "chhod ke", "akela chhod*",
+            "saath gaya", "saath gaye", "saath chala*", "saath nikla*", "le gaya", "le gaye", "phaad*",
+        ),
     },
     {
         "id": "generator",
@@ -369,27 +415,35 @@ SECRETS = (
             "forgot", "fuel", "refuel", "refuelled", "refueled", "fill", "filled", "my fault",
             "didn't mean to", "it was me",
         ),
+        "terms_hi": (
+            "bhool*", "bhul gay*", "diesel", "petrol", "=tel", "eendhan", "bharna", "bharne", "bhara nahi",
+            "nahi bhara", "meri galti", "meri wajah", "meri vajah",
+        ),
     },
     {
         "id": "bell",
         "known_by": ("Sami Reed's confession", "belled_key_ring"),
         "terms": ("bell", "bells", "jingle", "jingled", "jingling", "keys", "key ring", "keyring"),
+        "terms_hi": ("ghanti*", "ghungroo*", "chaabi*", "=jhankaar*", "=jhankar*", "khanak*", "baji", "bajti", "bajne"),
     },
     {
         "id": "torn_log",
         "known_by": ("clinic_log",),
         "terms": ("torn", "tore", "tear", "ripped", "page"),
+        "terms_hi": ("phata", "phati", "phate", "phaad*", "panna", "panne", "kaagaz*"),
     },
     {
         "id": "signal",
         "known_by": ("observatory_signal", "Orin Bell's statement"),
         "terms": ("signal", "signals", "receiver", "transmission", "reading came"),
+        "terms_hi": ("sanket*", "sandesh*", "tarang*"),
     },
     {
         # Only Voss, at the very end, says where the signal is from.
         "id": "signal_origin",
         "known_by": (),
         "terms": ("earth", "alien", "aliens", "extraterrestrial", "outer space"),
+        "terms_hi": ("prithvi", "dharti", "antariksh*", "space se", "dusri duniya", "aasmaan se"),
     },
 )
 

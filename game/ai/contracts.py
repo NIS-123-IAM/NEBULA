@@ -40,6 +40,8 @@ class DialogueRequest:
     character_id: str
     player_text: str
     context_json: str
+    # The language the line is wanted in (game/language.py).
+    language: str = "en"
 
 
 @dataclass(frozen=True)

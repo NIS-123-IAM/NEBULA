@@ -14,7 +14,8 @@ from difflib import SequenceMatcher
 from game.ai.contracts import AIUnavailableError, DialogueReply, DialogueRequest
 from game.ai.manager import AIManager
 from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, SECRETS, STORY_BEATS
-from game.language import tr
+from game.hinglish import has_term, language_fault, looks_hinglish, uses_other_letters
+from game.language import current_language, is_hinglish, tr
 from game.models import GameState
 from game.state import character_memory_context
 from game.story import beat_happened, is_location_open, open_locations
@@ -30,6 +31,24 @@ _DENIALS = (
     "dont know", "do not know", "dont recall", "dont remember", "not sure", "no idea",
     "never seen", "havent seen", "never been", "dont have", "not familiar", "cant say",
 )
+_DENIALS_HI = (
+    "nahi pata", "pata nahi", "nahi jaanti", "nahi jaanta", "yaad nahi", "nahi dekha", "nahi dekhe",
+    "mere paas nahi", "nahi hain mere", "kabhi nahi suna",
+)
+
+# Whether the AI writes lines for players who read Hinglish. Off: llama3.2:3b's Hinglish
+# was too often confused or a false clue, so Hinglish uses the designer lines only. For
+# a better model, turn this on and judge tools/measure_dialogue.py --language hi.
+HINGLISH_AI = False
+# A second check on Hinglish AI lines: the local AI translates each into English and the
+# English checks run on that too. Off: it costs a second AI call for every reply.
+TRANSLATION_CHECK = False
+
+# How each character speaks of themselves in Hindi (story: Gender).
+_VERB_FORMS = {
+    "female": "feminine endings: rahi hoon, sakti hoon, gayi thi, karungi",
+    "male": "masculine endings: raha hoon, sakta hoon, gaya tha, karunga",
+}
 
 
 @dataclass(frozen=True)
@@ -151,20 +170,65 @@ def dialogue_request(
         "example_lines": list(character["lines"]) if _lines_available(state, character_id) else [],
         "already_said": [*avoid, *recent_replies(state, character_id)],
     }
+    if is_hinglish():
+        context["character"]["verb_forms"] = _VERB_FORMS[character["gender"]]
+        context["example_lines"] = [tr(line) for line in context["example_lines"]]
     return DialogueRequest(
         character_id=character_id,
         player_text=raw_text,
         context_json=json.dumps(context, separators=(",", ":")),
+        language=current_language(),
     )
 
 
+def _hinglish_reason(text: str, character_id: str, state: GameState) -> str | None:
+    """The same rules as in English, with the Hinglish word lists; in any spelling."""
+    character = CHARACTERS[character_id]
+    never = character.get("never_says_hi", ())
+    if _lines_available(state, character_id):
+        never += character.get("cover_never_says_hi", ())
+    for phrase in never:
+        if has_term(text, phrase):
+            return f"out of character: {phrase!r}"
+    for rule in character.get("unexplained", ()):
+        if any(has_term(text, term) for term in rule["topic_hi"]):
+            for phrase in rule["explanations_hi"]:
+                if has_term(text, phrase):
+                    return f"explains away {rule['id']}: {phrase!r}"
+    if any(_contains(text, topic) for topic in character.get("known_topics", ())):
+        if any(has_term(text, denial) for denial in _DENIALS_HI):
+            return "denies something the character knows"
+    for secret in _closed_secrets(character_id, state):
+        for term in secret["terms_hi"]:
+            if has_term(text, term):
+                return f"reveals {secret['id']}: {term!r}"
+    return None
+
+
+def _closed_secrets(character_id: str, state: GameState) -> list[dict]:
+    """The secrets this character may not touch yet."""
+    remembered = _remembered_labels(state, character_id)
+    return [
+        secret for secret in SECRETS
+        if not ("until_open" in secret and is_location_open(state, secret["until_open"]))
+        and not remembered & set(secret.get("known_by", ()))
+    ]
+
+
 def blocked_reason(reply: DialogueReply, character_id: str, state: GameState) -> str | None:
-    """Why a proposed line can't be shown, or None if it passes every check."""
+    """Why a proposed line can't be shown, or None if it passes every check.
+
+    The English checks run on every line. A line for a player reading Hinglish, or any
+    line with Hindi in it (a player can type it in English mode), must pass the
+    Hinglish checks as well.
+    """
     line = reply.line
     if not isinstance(line, str) or not line.strip():
         return "empty line"
     if len(line.strip()) > MAX_LINE_LENGTH:
         return "line too long"
+    if uses_other_letters(line):
+        return "uses letters the checks can't read"
     remembered_ids = {
         memory.knowledge_id for memory in state.character_memories.for_character(character_id)
     }
@@ -188,19 +252,24 @@ def blocked_reason(reply: DialogueReply, character_id: str, state: GameState) ->
     topics = CHARACTERS[character_id].get("known_topics", ())
     if any(_contains(text, topic) for topic in topics) and any(_contains(text, d) for d in _DENIALS):
         return "denies something the character knows"
-    remembered = _remembered_labels(state, character_id)
-    for secret in SECRETS:
-        if "until_open" in secret and is_location_open(state, secret["until_open"]):
-            continue
-        if remembered & set(secret.get("known_by", ())):
-            continue
+    for secret in _closed_secrets(character_id, state):
         for term in secret["terms"]:
             if _contains(text, term):
                 return f"reveals {secret['id']}: {term!r}"
     for beat_id, beat in STORY_BEATS.items():
-        if not beat_happened(state, beat_id) and _normalize(beat["text"])[:40] in text:
+        if not beat_happened(state, beat_id) and any(
+            _normalize(said)[:40] in text for said in (beat["text"], tr(beat["text"]))
+        ):
             return f"speaks {beat_id} before its beat"
+    if is_hinglish() or looks_hinglish(line):
+        return _hinglish_reason(text, character_id, state)
     return None
+
+
+def _translated_reason(line: str, character_id: str, state: GameState, ai_manager: AIManager) -> str | None:
+    """The second check: the line in English must pass the English checks too."""
+    reason = blocked_reason(DialogueReply(ai_manager.translate(line)), character_id, state)
+    return f"in translation, {reason}" if reason else None
 
 
 def clean_line(line: str, character_id: str) -> str:
@@ -250,7 +319,21 @@ def _ai_line(
     """One AI proposal, cleaned, and why the safety checks refuse it (None if it passes)."""
     reply = ai_manager.reply(dialogue_request(raw_text, character_id, state, avoid))
     cleaned = DialogueReply(clean_line(reply.line, character_id), reply.shares)
-    return cleaned, blocked_reason(cleaned, character_id, state)
+    reason = blocked_reason(cleaned, character_id, state)
+    if reason is None and is_hinglish() and TRANSLATION_CHECK:
+        reason = _translated_reason(cleaned.line, character_id, state, ai_manager)
+    return cleaned, reason
+
+
+def _not_wanted(line: str, raw_text: str, character_id: str, state: GameState) -> str | None:
+    """Why a safe line is still turned down: it repeats, or isn't good Hinglish."""
+    if repeats_recent(line, character_id, state) is not None:
+        return "repeats a recent reply"
+    if is_hinglish():
+        if too_similar(line, raw_text):
+            return "repeats the player's words"
+        return language_fault(line, CHARACTERS[character_id]["gender"])
+    return None
 
 
 def character_line(
@@ -262,19 +345,22 @@ def character_line(
     AI is asked once more, told which line to avoid; only then does a designer line
     stand in. Every proposal goes through the same safety checks.
     """
+    if is_hinglish() and not HINGLISH_AI:
+        ai_manager = None
     if ai_manager is None or not callable(getattr(ai_manager, "reply", None)):
         return DialogueOutcome(designer_line(character_id, state), "designer")
     try:
         cleaned, reason = _ai_line(raw_text, character_id, state, ai_manager, ())
         if reason is not None:
             return DialogueOutcome(unsure_line(character_id, state), "designer", reason)
-        if repeats_recent(cleaned.line, character_id, state) is None:
+        if _not_wanted(cleaned.line, raw_text, character_id, state) is None:
             return DialogueOutcome(cleaned.line, "ai")
         cleaned, reason = _ai_line(raw_text, character_id, state, ai_manager, (cleaned.line,))
     except AIUnavailableError:
         return DialogueOutcome(designer_line(character_id, state), "designer", "AI unavailable")
     if reason is not None:
         return DialogueOutcome(unsure_line(character_id, state), "designer", reason)
-    if repeats_recent(cleaned.line, character_id, state) is not None:
-        return DialogueOutcome(designer_line(character_id, state), "designer", "repeats a recent reply")
+    fault = _not_wanted(cleaned.line, raw_text, character_id, state)
+    if fault is not None:
+        return DialogueOutcome(designer_line(character_id, state), "designer", fault)
     return DialogueOutcome(cleaned.line, "ai")
