@@ -6,6 +6,7 @@ long the player has gone without progress, live only in this session (not saved)
 
 from game.content import HINT_AFTER_INPUTS, HINTS, LOCATIONS, MISSING_PERSON
 from game.engine import show_items
+from game.language import tr
 from game.models import GameState
 from game.story import beat_happened, case_solved, is_location_open, open_connections
 
@@ -15,8 +16,11 @@ NO_HINT = "There's nothing left to find. The case is solved."
 def _go_to_goal_hint(state: GameState) -> str:
     """Once a path has opened the way, the hint may name the place (never before)."""
     goal = MISSING_PERSON["location"]
-    gates = " or ".join(LOCATIONS[place]["name"] for place in open_connections(state, goal))
-    return f"Go to the {LOCATIONS[goal]['name']} from {gates} to find {MISSING_PERSON['short_name']}."
+    gates = tr(" or ").join(LOCATIONS[place]["name"] for place in open_connections(state, goal))
+    return tr(
+        "Go to the {place} from {gates} to find {name}.",
+        place=LOCATIONS[goal]["name"], gates=gates, name=MISSING_PERSON["short_name"],
+    )
 
 
 def _player_knows_label(state: GameState, label: str) -> bool:
@@ -112,16 +116,16 @@ class HintTracker:
         """The next level for the player's stage; the last level repeats."""
         self._quiet_inputs = 0
         if case_solved(state):
-            return NO_HINT
+            return tr(NO_HINT)
         if is_location_open(state, MISSING_PERSON["location"]):
             # The way is open: the only thing left is to go there.
             return _go_to_goal_hint(state)
         stage = self._stage(state)
         if stage is None:
-            return NO_HINT
+            return tr(NO_HINT)
         shown = self._shown.get(stage["id"], 0)
         self._shown[stage["id"]] = min(shown + 1, len(stage["levels"]))
-        return stage["levels"][min(shown, len(stage["levels"]) - 1)]
+        return tr(stage["levels"][min(shown, len(stage["levels"]) - 1)])
 
     def after_input(self, state: GameState) -> str | None:
         """Count one input; return a hint after a stretch without progress."""

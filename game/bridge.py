@@ -21,6 +21,7 @@ from game.content import CHARACTERS, GAME_TITLE, LOCATIONS, MISSING_PERSON, OBJE
 from game.engine import InvalidClick, item_display_name, show_items
 from game.frontend import ending_view, opening_text, start_new_game, start_text, story_text
 from game.knowledge import CLUE_IDS
+from game.language import tr, use_language
 from game.models import GameState
 from game.portraits import expression_for
 from game.session import NEW_GAME_WORDS, InputSession, SessionOutput
@@ -37,6 +38,8 @@ _MAX_DISCARD_BYTES = 1024 * 1024
 QUIT_TEXT = "Game saved. You can close the game window."
 # Sent by GET /hello, so a screen can tell a NEBULA server from anything else on a port.
 SERVER_NAME = "NEBULA"
+# The language the player chose on the screen ("en" or "hi"), sent with every request.
+LANGUAGE_HEADER = "X-Nebula-Language"
 
 
 class BridgeError(Exception):
@@ -81,16 +84,16 @@ class GameBridge:
         clues: dict[str, str] = {}
         for item in state.knowledge_items:
             if item.label in CLUE_IDS and state.player_knows(item.knowledge_id):
-                clues.setdefault(item.label, item.content)
+                clues.setdefault(item.label, tr(item.content))
         places = open_locations(state)
         view = {
-            "objective": OBJECTIVE,
+            "objective": tr(OBJECTIVE),
             "location": {"id": here, "name": LOCATIONS[here]["name"]},
             "locations": [
                 {
                     "id": place,
                     "name": LOCATIONS[place]["name"],
-                    "description": LOCATIONS[place]["description"],
+                    "description": tr(LOCATIONS[place]["description"]),
                     "connections": list(open_connections(state, place)),
                     "current": place == here,
                     "spots": _spots(place, clues),
@@ -257,15 +260,15 @@ class GameBridge:
             self.resumed = False
             text = start_text(state, resumed=False)
             if backup is not None:
-                text = f"Your previous game is kept as {backup.name}.\n{text}"
+                text = f"{_backup_line(backup)}\n{text}"
             opening = opening_text(state, resumed=False)
             if backup is not None:
-                opening = f"Your previous game is kept as {backup.name}.\n{opening}"
+                opening = f"{_backup_line(backup)}\n{opening}"
             return {"text": text, "opening": opening, "story": story_text(), "resumed": False,
                     "state": self.view(), "new_game": True}
         if output.quit:
             save_game(self.state, self.save_path)
-            return {"text": QUIT_TEXT, "state": self.view()}
+            return {"text": tr(QUIT_TEXT), "state": self.view()}
         if output.save:
             save_game(self.state, self.save_path)
         reply = {"text": output.text or "", "state": self.view()}
@@ -275,12 +278,16 @@ class GameBridge:
         return reply
 
 
+def _backup_line(backup: Path) -> str:
+    return tr("Your previous game is kept as {name}.", name=backup.name)
+
+
 def _notebook_entry(item) -> dict[str, Any]:
     source = item.source_character_id
     return {
         "id": item.knowledge_id,
         "name": item_display_name(item),
-        "text": item.content,
+        "text": tr(item.content),
         "kind": "statement" if item.kind == "claim" else "clue",
         "source": CHARACTERS[source]["name"] if source in CHARACTERS else None,
     }
@@ -292,13 +299,13 @@ def _spots(place: str, known: dict[str, str]) -> list[dict[str, Any]]:
     spots = []
     if location.get("clue_id") and location.get("clue_spot"):
         spots.append({
-            "id": location["clue_id"], "label": location["clue_spot"],
+            "id": location["clue_id"], "label": tr(location["clue_spot"]),
             "action": "investigate", "found": location["clue_id"] in known,
         })
     for detail in location["details"]:
         if detail.get("spot"):
             spots.append({
-                "id": detail["id"], "label": detail["spot"],
+                "id": detail["id"], "label": tr(detail["spot"]),
                 "action": "look", "found": detail["id"] in known,
             })
     return spots
@@ -343,7 +350,8 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             self._check_caller()
             body = self._read_json() if method == "POST" else {}
-            payload = self._route(method, body)
+            with use_language(self.headers.get(LANGUAGE_HEADER)):
+                payload = self._route(method, body)
         except BridgeError as exc:
             self._discard_body()
             self._reply(exc.status, {"error": exc.message})
@@ -409,7 +417,7 @@ class _Handler(BaseHTTPRequestHandler):
         bridge = self.server.bridge
         routes = {
             ("GET", "/hello"): bridge.hello,
-            ("GET", "/state"): lambda: {"state": bridge.view()},
+            ("GET", "/state"): lambda: {"state": bridge.view(), "story": story_text()},
             ("GET", "/intro"): bridge.intro,
             ("GET", "/title"): bridge.title,
             ("POST", "/continue"): bridge.resume,

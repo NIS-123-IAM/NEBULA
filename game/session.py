@@ -22,6 +22,7 @@ from game.engine import (
     process_speech,
 )
 from game.hints import HintTracker
+from game.language import tr
 from game.models import GameState
 from game.story import case_solved
 
@@ -99,8 +100,8 @@ class InputSession:
         self.pending = None
         self.confirming_new_game = False
         if case_solved(self.state):
-            return SessionOutput(CASE_SOLVED_REPLY)
-        return SessionOutput(f"{_HINT_PREFIX}{self.hints.next_hint(self.state)}")
+            return SessionOutput(tr(CASE_SOLVED_REPLY))
+        return SessionOutput(f"{tr(_HINT_PREFIX)}{self.hints.next_hint(self.state)}")
 
     def _structured(self, run) -> SessionOutput:
         # Like a new typed command, a valid action drops any pending question.
@@ -124,7 +125,7 @@ class InputSession:
         hint = self.hints.after_input(self.state)
         if hint is None:
             return output
-        return SessionOutput(f"{output.text}\n\n{_HINT_PREFIX}{hint}", save=output.save)
+        return SessionOutput(f"{output.text}\n\n{tr(_HINT_PREFIX)}{hint}", save=output.save)
 
     def _handle(self, raw_text: str) -> SessionOutput:
         text = raw_text.strip()
@@ -137,26 +138,26 @@ class InputSession:
             if answer in _YES_WORDS:
                 return SessionOutput(new_game=True)
             if answer in _NO_WORDS:
-                return SessionOutput(NEW_GAME_KEPT)
+                return SessionOutput(tr(NEW_GAME_KEPT))
             # Anything else drops the question and is handled as a normal input.
         if " ".join(text.lower().rstrip("!.? ").split()) in NEW_GAME_WORDS:
             self.pending = None
             self.confirming_new_game = True
-            return SessionOutput(NEW_GAME_QUESTION)
+            return SessionOutput(tr(NEW_GAME_QUESTION))
 
         control = classify_control_word(text)
         if control == "quit":
             return SessionOutput(quit=True)
         if control == "cancel":
             if self.pending is None:
-                return SessionOutput(NOTHING_TO_CANCEL)
+                return SessionOutput(tr(NOTHING_TO_CANCEL))
             self.pending = None
-            return SessionOutput(CANCELLED)
+            return SessionOutput(tr(CANCELLED))
         if text.lower() == "help":
-            return SessionOutput(HELP_TEXT)
+            return SessionOutput(tr(HELP_TEXT))
         if _correct_verb_typo(text).lower().rstrip("!.? ") in _HINT_REQUESTS and not case_solved(self.state):
             self.pending = None
-            return SessionOutput(f"{_HINT_PREFIX}{self.hints.next_hint(self.state)}")
+            return SessionOutput(f"{tr(_HINT_PREFIX)}{self.hints.next_hint(self.state)}")
 
         if self.pending is not None and not is_standalone_question(text):
             original, self.pending = self.pending, None
@@ -164,7 +165,7 @@ class InputSession:
             record = process_action(original, self.state, self.ai_manager, clarification=text)
             if record.kind == "clarification":
                 # One follow-up only: never ask a question about a question.
-                return SessionOutput(f"{UNRESOLVED}\n{HELP_TEXT}", save=True)
+                return SessionOutput(f"{tr(UNRESOLVED)}\n{tr(HELP_TEXT)}", save=True)
             return SessionOutput(record.response, save=True)
 
         self.pending = None
@@ -172,6 +173,6 @@ class InputSession:
         record = process_action(text, self.state, self.ai_manager)
         # A negated request must be rephrased as a new request, so it is not held
         # for a follow-up answer that could never resolve it.
-        if record.kind == "clarification" and record.response != NEGATION_QUESTION:
+        if record.kind == "clarification" and record.response != tr(NEGATION_QUESTION):
             self.pending = text
         return SessionOutput(record.response, save=True)

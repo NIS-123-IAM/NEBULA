@@ -14,6 +14,7 @@ from difflib import SequenceMatcher
 from game.ai.contracts import AIUnavailableError, DialogueReply, DialogueRequest
 from game.ai.manager import AIManager
 from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, SECRETS, STORY_BEATS
+from game.language import tr
 from game.models import GameState
 from game.state import character_memory_context
 from game.story import beat_happened, is_location_open, open_locations
@@ -89,6 +90,7 @@ def fresh_line(lines: tuple[str, ...], character_id: str, state: GameState) -> s
     reply; failing that, any line but the very last reply; so a designer line never
     comes twice in a row.
     """
+    lines = tuple(tr(line) for line in lines)
     everything = recent_replies(state, character_id, limit=len(state.action_history) + 1)
     start = _conversations(state, character_id)
     order = [lines[(start + step) % len(lines)] for step in range(len(lines))]
@@ -217,7 +219,7 @@ def designer_line(character_id: str, state: GameState) -> str:
     """A designer line from the story file, rotating, never the one just said."""
     character = CHARACTERS[character_id]
     if not _lines_available(state, character_id):
-        return f"{character['name']} has nothing more to add."
+        return tr("{name} has nothing more to add.", name=character["name"])
     return fresh_line(tuple(character["lines"]), character_id, state)
 
 
