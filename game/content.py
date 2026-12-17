@@ -110,6 +110,39 @@ CHARACTERS = {
             "I don't trade in gossip. Bring me something solid.",
             "Voss kept odd hours. Nobody thought much of it.",
         ),
+        # Lines about what the player mentioned (story: topic lines); TOPICS has the words.
+        "topic_lines": {
+            "accusation": (
+                "I've told you what I saw. Check it.",
+                "Ask me straight and I'll answer straight.",
+                "I don't point fingers without proof. Neither should you.",
+            ),
+            "voss": (
+                "Dr. Voss asked me about those readings more than once. He never said why.",
+                "I didn't see him that night. Start with the people who did.",
+                "He kept his work to himself. I didn't push him on it.",
+            ),
+            "storm": (
+                "Bad storm. Shops shut, lights out. People first, repairs after.",
+                "I've been going door to door since the storm. People need checking on.",
+            ),
+            "night": (
+                "That night I was seeing to the town. I didn't see what happened at the clinic.",
+                "Check the times. Who was where, and when.",
+            ),
+            "job": (
+                "I'm the town coordinator. When something goes wrong in Lumen, I get people organized.",
+                "I look after the town. Right now that means checking on everyone.",
+            ),
+            "thanks": (
+                "No need. Just bring me facts.",
+                "That's what I'm here for.",
+            ),
+            "greeting": (
+                "Hello. What do you need to know?",
+                "Tired, but on my feet. What have you found?",
+            ),
+        },
         # Said when confronted with nothing that moves the story.
         "pressed_line": "If you find something, tell me. I can't organize a search on rumours.",
         # Shown when her AI-written line is blocked (story: unsure lines).
@@ -169,6 +202,46 @@ CHARACTERS = {
             "I fix things. That's all I do.",
             "Sorry, I keep looking at the back room. It's a habit. Don't read anything into it.",
         ),
+        # Lines about what the player mentioned (story: topic lines); TOPICS has the words.
+        "topic_lines": {
+            "accusation": (
+                "I'm not lying. I know how it looks, but I'm not.",
+                "Please don't say it like that. I'd never hurt him.",
+                "Ask me calmly, please. I can't think when people push.",
+            ),
+            "bell": (
+                "A small bell, like keys. Near the front door. That's all I heard.",
+                "I don't know whose bell it was. I only heard it. I didn't see anyone.",
+                "I keep thinking about that little bell. I wish I'd gone to look.",
+            ),
+            "voss": (
+                "He signed the visitor log, like everyone does. I... that's what I remember.",
+                "He came at dusk. I didn't see him leave. I'm sorry, I really didn't.",
+                "I hope he's all right. I think about it, and then I, um... check the equipment again.",
+            ),
+            "storm": (
+                "The storm cut the power. The equipment hates that. Sorry, I'm rambling.",
+                "I don't like storms. First everything flickers, then everyone wants answers.",
+            ),
+            "night": (
+                "When the lights went, I was in the back room with the generator. I mean... that's where I was.",
+                "It was dark. I spent the whole blackout in the back room.",
+            ),
+            "job": (
+                "I look after the clinic's equipment. If something breaks, I fix it. Usually.",
+                "I'm just the technician. Machines are easier than people, honestly.",
+            ),
+            "thanks": (
+                "Oh. Um, sure. Thank you for asking nicely.",
+                "It's okay. I should get back to the equipment.",
+            ),
+            "greeting": (
+                "Oh, hello. Sorry, you startled me.",
+                "I'm fine. Just tired. It's been two days.",
+            ),
+        },
+        # Topics that open only after a story beat.
+        "topics_after": {"bell": "sami_confession"},
         # Said when the player shows him an item, by knowledge label.
         "reactions": {"clinic_log": "I didn't tear anything. I swear."},
         # Said when confronted with nothing that moves the story.
@@ -284,6 +357,47 @@ CHARACTERS = {
             "I'm sure there's a sensible explanation. There usually is.",
             "The storm took out the road lights. I do hope everyone got home safely.",
         ),
+        # Lines about what the player mentioned (story: topic lines); TOPICS has the words.
+        "topic_lines": {
+            "accusation": (
+                "That's a heavy thing to say. I hope you're sure.",
+                "I understand you're worried. We all are.",
+            ),
+            "bell": (
+                "How curious. I couldn't say what that might be.",
+                "Is it important? Do sit down, it's cold outside.",
+            ),
+            "signal": (
+                "The source is unclear, I'm afraid. I wouldn't read too much into it.",
+                "It was a brief signal. After that, only noise.",
+                "I logged it, as I log everything. There isn't much more to tell.",
+            ),
+            "voss": (
+                "Elian was always chasing the next question. It's like him to lose track of time.",
+                "A remarkable mind, Elian. I do hope he's keeping warm.",
+                "Perhaps Sami could tell you more. He was the one at the clinic.",
+            ),
+            "storm": (
+                "A dreadful storm. I've rarely known one so loud.",
+                "We have our own batteries here, so the storm troubled us less than most.",
+            ),
+            "night": (
+                "It was a confusing night for everyone. I'd rather not add to the rumours.",
+                "I can't say much about that night, I'm sorry. Have you asked Sami?",
+            ),
+            "job": (
+                "I keep the observatory, and I catalog every signal it receives. Quiet work, mostly.",
+                "I listen to the sky and write down what I hear. It suits me.",
+            ),
+            "thanks": (
+                "Not at all. Do take care out there.",
+                "You're very kind. I'm always glad to talk.",
+            ),
+            "greeting": (
+                "Good evening. Do come in out of the cold.",
+                "I'm quite well, thank you. A little short of sleep.",
+            ),
+        },
         # His lines and cover facts are his cover story, so they stop once he has confessed.
         "lines_until": "orin_confession",
         "unsure_lines": (
@@ -332,6 +446,38 @@ CONFRONTATIONAL_WORDS_HI = (
     "teri galti", "aapne kiya", "aapne hi kiya", "tumne kiya", "tumne hi kiya", "aapne kuch kiya",
     "tumne kuch kiya", "sach batao", "sach bolo", "sach bataiye", "sach sach",
 )
+
+# What the player can mention, most telling first, in any common spelling of English or
+# Hinglish (see has_term in game/hinglish.py for =, ^ and *). A character answers the
+# first topic they have a line for.
+TOPICS = {
+    "accusation": (*(f"={word}" for word in CONFRONTATIONAL_WORDS), *CONFRONTATIONAL_WORDS_HI),
+    "bell": ("bell*", "ghanti*", "chaabi*", "keys", "key ring", "keyring", "jingl*"),
+    "signal": ("signal*", "receiver", "reading*", "transmission*"),
+    "voss": (
+        "voss", "elian", "doctor", "scientist", "missing", "gayab", "laapata", "him", "did he", "was he",
+        "is he", "unhe", "unko", "unhone", "unke baare",
+    ),
+    "storm": (
+        "storm*", "toofan*", "tufan*", "mausam", "mosam", "weather", "baarish*", "rain", "raining", "thand*", "cold",
+        "wind", "bijli kadak*",
+    ),
+    "night": (
+        "that night", "the night", "last night", "us raat", "uss raat", "kal raat", "woh raat", "raat ko",
+        "raat mein", "blackout", "andher*", "light", "lights", "bijli", "power", "generator", "ajeeb*",
+        "strange", "what happened", "kya hua", "where were you", "kahan the", "kahan thi",
+    ),
+    "job": (
+        "job", "work", "kaam", "naukri", "duty", "what do you do", "kya karte", "kya karti", "apne baare",
+        "about yourself", "who are you", "kaun ho", "kaun hain", "aap kaun",
+    ),
+    "thanks": ("thanks", "thank", "thankyou", "thx", "shukriya*", "dhanyavaad*", "dhanyawad*", "meherbani"),
+    "greeting": (
+        "^hi", "hello", "hey", "namaste*", "namaskar*", "good evening", "good morning", "how are you",
+        "how are things", "holding up", "kaise ho", "kaise hain", "kaisi ho", "kaisi hain", "kya haal",
+        "haal chaal", "sab theek", "theek ho", "theek hain",
+    ),
+}
 
 # Designer-written story beats. Python decides when each happens (game/story.py);
 # the AI never writes them. Each beat's text becomes a claim by its character.

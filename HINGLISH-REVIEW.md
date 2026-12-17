@@ -9,6 +9,8 @@ How to review:
 - `<br>` is a new line. `·` at the start or end of a text is a space that matters.
 - Names of people and places stay in English. Text in single quotes, like 'look around', is what the terminal game accepts, so it stays in English too.
 
+**New: 55 topic lines**, marked "new" in the Notes column, at the end of each character's table. In Hinglish a character answers with one of these when the player mentions that topic.
+
 Choices used throughout, which you can overrule once for all lines:
 
 - Everyone says **aap** to the player, and buttons use the **-ein** form ("Band karein").
@@ -52,6 +54,22 @@ Choices used throughout, which you can overrule once for all lines:
 | `mara.unsure2` | Can't help you there. I didn't see it. | Isme main help nahi kar sakti. Maine nahi dekha. |  |
 | `mara.unsure3` | That's not something I know, and I won't guess. | Yeh mujhe nahi pata, aur main andaaza nahi lagaungi. |  |
 | `beat.mara_deduction` | Beyond the limits, to the north? There's only one thing out there. The old relay station on the ridge. | Town ki had ke bahar, north ki taraf? Wahan sirf ek hi cheez hai. Ridge par purani relay station. | "north" and "ridge" kept in English. |
+| `mara.accusation1` | I've told you what I saw. Check it. | Jo maine dekha, wahi bataya. Check kar lijiye. | new: accusations |
+| `mara.accusation2` | Ask me straight and I'll answer straight. | Seedha poochhiye, seedha jawab dungi. | new: accusations |
+| `mara.accusation3` | I don't point fingers without proof. Neither should you. | Bina proof ke main kisi par ungli nahi uthati. Aap bhi mat uthaiye. | new: accusations |
+| `mara.voss1` | Dr. Voss asked me about those readings more than once. He never said why. | Dr. Voss ne mujhse un readings ke baare mein ek se zyada baar poochha. Wajah kabhi nahi batayi. | new: Dr. Voss |
+| `mara.voss2` | I didn't see him that night. Start with the people who did. | Us raat maine unhe nahi dekha. Pehle unse poochhiye jinhone dekha tha. | new: Dr. Voss |
+| `mara.voss3` | He kept his work to himself. I didn't push him on it. | Apna kaam woh apne tak hi rakhte the. Maine zor nahi diya. | new: Dr. Voss |
+| `mara.storm1` | Bad storm. Shops shut, lights out. People first, repairs after. | Bura storm tha. Dukaanein band, light band. Pehle log, phir repair. | new: the storm |
+| `mara.storm2` | I've been going door to door since the storm. People need checking on. | Storm ke baad se main ghar ghar jaa rahi hoon. Logon ka haal dekhna zaroori hai. | new: the storm |
+| `mara.night1` | That night I was seeing to the town. I didn't see what happened at the clinic. | Us raat main town sambhal rahi thi. Clinic mein kya hua, maine nahi dekha. | new: the night |
+| `mara.night2` | Check the times. Who was where, and when. | Time check kijiye. Kaun kahan tha, aur kab. | new: the night |
+| `mara.job1` | I'm the town coordinator. When something goes wrong in Lumen, I get people organized. | Main town coordinator hoon. Lumen mein kuch gadbad ho to logon ko main organize karti hoon. | new: their job |
+| `mara.job2` | I look after the town. Right now that means checking on everyone. | Main town ka dhyan rakhti hoon. Abhi iska matlab hai sabka haal dekhna. | new: their job |
+| `mara.thanks1` | No need. Just bring me facts. | Iski zaroorat nahi. Bas mujhe facts la dijiye. | new: thanks |
+| `mara.thanks2` | That's what I'm here for. | Main isi ke liye yahan hoon. | new: thanks |
+| `mara.greeting1` | Hello. What do you need to know? | Namaste. Aapko kya jaanna hai? | new: greetings |
+| `mara.greeting2` | Tired, but on my feet. What have you found? | Thaki hui hoon, par kaam chal raha hai. Aapko kya mila? | new: greetings |
 
 ## Sami Reed (male)
 
@@ -71,6 +89,25 @@ Choices used throughout, which you can overrule once for all lines:
 | `sami.unsure3` | I really can't say. I wish I could, I... sorry. | Main sach mein nahi bata sakta. Kaash bata paata, main... sorry. |  |
 | `sami.reaction1` | I didn't tear anything. I swear. | Maine kuch nahi phaada. Kasam se. |  |
 | `beat.sami_confession` | The generator. I forgot to fill it. If the lights had been on, maybe someone would have seen what happened to him. I was in the back room the whole time. But I heard the front door. And a little bell, like keys. | Generator. Main usme fuel bharna bhool gaya tha. Agar light hoti, to shayad koi dekh leta ki unke saath kya hua. Main poore time back room mein tha. Lekin maine front door ki awaaz suni thi. Aur ek chhoti si ghanti, jaise chaabiyon ki. | Bell clue: he only says what he heard. |
+| `sami.accusation1` | I'm not lying. I know how it looks, but I'm not. | Main jhooth nahi bol raha. Jaanta hoon kaisa lagta hai, par nahi bol raha. | new: accusations |
+| `sami.accusation2` | Please don't say it like that. I'd never hurt him. | Please, aise mat boliye. Main unhe kabhi nuksaan nahi pahunchaunga. | new: accusations |
+| `sami.accusation3` | Ask me calmly, please. I can't think when people push. | Please, aaram se poochhiye. Log dabaav daalte hain to main soch nahi paata. | new: accusations |
+| `sami.bell1` | A small bell, like keys. Near the front door. That's all I heard. | Ek chhoti si ghanti, jaise chaabiyon ki. Front door ke paas. Bas itna hi suna. | new: the bell, after his confession |
+| `sami.bell2` | I don't know whose bell it was. I only heard it. I didn't see anyone. | Mujhe nahi pata woh ghanti kiski thi. Maine sirf suni thi. Kisi ko dekha nahi. | new: the bell, after his confession |
+| `sami.bell3` | I keep thinking about that little bell. I wish I'd gone to look. | Main baar baar us chhoti si ghanti ke baare mein sochta hoon. Kaash main dekhne gaya hota. | new: the bell, after his confession |
+| `sami.voss1` | He signed the visitor log, like everyone does. I... that's what I remember. | Unhone visitor log mein sign kiya, jaise sab karte hain. Mujhe... mujhe itna yaad hai. | new: Dr. Voss |
+| `sami.voss2` | He came at dusk. I didn't see him leave. I'm sorry, I really didn't. | Woh shaam ko aaye the. Unhe jaate hue maine nahi dekha. Sorry, sach mein nahi dekha. | new: Dr. Voss |
+| `sami.voss3` | I hope he's all right. I think about it, and then I, um... check the equipment again. | Umeed hai woh theek honge. Main yahi sochta hoon, phir... equipment dobara check karne lagta hoon. | new: Dr. Voss |
+| `sami.storm1` | The storm cut the power. The equipment hates that. Sorry, I'm rambling. | Storm se power chali gayi thi. Equipment ke liye yeh bura hota hai. Sorry, main bas bolta ja raha hoon. | new: the storm |
+| `sami.storm2` | I don't like storms. First everything flickers, then everyone wants answers. | Mujhe storm pasand nahi. Pehle sab kuch flicker karta hai, phir sabko jawab chahiye hote hain. | new: the storm |
+| `sami.night1` | When the lights went, I was in the back room with the generator. I mean... that's where I was. | Jab light gayi, main back room mein tha, generator ke paas. Matlab... main wahin tha. | new: the night |
+| `sami.night2` | It was dark. I spent the whole blackout in the back room. | Andhera tha. Poore blackout mein main back room mein hi raha. | new: the night |
+| `sami.job1` | I look after the clinic's equipment. If something breaks, I fix it. Usually. | Main clinic ka equipment sambhalta hoon. Kuch kharab ho to theek karta hoon. Aam taur par. | new: their job |
+| `sami.job2` | I'm just the technician. Machines are easier than people, honestly. | Main bas technician hoon. Sach kahun to machines logon se aasaan hoti hain. | new: their job |
+| `sami.thanks1` | Oh. Um, sure. Thank you for asking nicely. | Oh. Ji, koi baat nahi. Aaram se poochhne ke liye thanks. | new: thanks |
+| `sami.thanks2` | It's okay. I should get back to the equipment. | Koi baat nahi. Mujhe equipment ke paas wapas jaana chahiye. | new: thanks |
+| `sami.greeting1` | Oh, hello. Sorry, you startled me. | Oh, namaste. Sorry, main chaunk gaya. | new: greetings |
+| `sami.greeting2` | I'm fine. Just tired. It's been two days. | Main theek hoon. Bas thak gaya hoon. Do din ho gaye hain. | new: greetings |
 
 ## Orin Bell (male)
 
@@ -91,6 +128,26 @@ Choices used throughout, which you can overrule once for all lines:
 | `orin.deflect1` | I'm not sure what you're getting at. I've told you what I know. | Main samjha nahi aap kya kehna chahte hain. Jo mujhe pata tha, main bata chuka hoon. |  |
 | `orin.deflect2` | (quieter) That's... a coincidence. A lot of things happened that night. | (dheemi awaaz mein) Yeh... ek ittefaq hai. Us raat bahut kuch hua tha. |  |
 | `beat.orin_confession` | I left him there. He made me promise. The path flooded, and I told myself I'd go back in the morning. I never did. | Main unhe wahan chhod aaya. Unhone mujhse promise liya tha. Raaste mein paani bhar gaya, aur maine khud se kaha ki subah wapas jaunga. Main kabhi nahi gaya. |  |
+| `orin.accusation1` | That's a heavy thing to say. I hope you're sure. | Yeh bahut badi baat hai. Umeed hai aap soch samajh kar keh rahe hain. | new: accusations |
+| `orin.accusation2` | I understand you're worried. We all are. | Main samajhta hoon aap pareshan hain. Hum sab hain. | new: accusations |
+| `orin.bell1` | How curious. I couldn't say what that might be. | Ajeeb baat hai. Main nahi bata sakta woh kya ho sakta hai. | new: the bell |
+| `orin.bell2` | Is it important? Do sit down, it's cold outside. | Kya yeh zaroori hai? Baithiye na, bahar bahut thand hai. | new: the bell |
+| `orin.signal1` | The source is unclear, I'm afraid. I wouldn't read too much into it. | Source saaf nahi hai, maaf kijiye. Main aapki jagah iska zyada matlab na nikaalta. | new: the signal |
+| `orin.signal2` | It was a brief signal. After that, only noise. | Bahut chhota sa signal tha. Uske baad bas noise. | new: the signal |
+| `orin.signal3` | I logged it, as I log everything. There isn't much more to tell. | Maine use likh liya tha, jaise sab kuch likhta hoon. Batane ko aur zyada kuch nahi hai. | new: the signal |
+| `orin.voss1` | Elian was always chasing the next question. It's like him to lose track of time. | Elian hamesha agle sawaal ke peechhe rehte the. Time ka dhyan na rehna unki purani aadat hai. | new: Dr. Voss |
+| `orin.voss2` | A remarkable mind, Elian. I do hope he's keeping warm. | Elian ka dimaag kamaal ka hai. Umeed hai woh thand se bache honge. | new: Dr. Voss |
+| `orin.voss3` | Perhaps Sami could tell you more. He was the one at the clinic. | Shayad Sami aapko zyada bata sake. Clinic mein to wahi tha. | new: Dr. Voss |
+| `orin.storm1` | A dreadful storm. I've rarely known one so loud. | Bahut bhayanak storm tha. Itna shor maine kam hi suna hai. | new: the storm |
+| `orin.storm2` | We have our own batteries here, so the storm troubled us less than most. | Yahan apni batteries hain, isliye storm se yahan auron se kam pareshani hui. | new: the storm |
+| `orin.night1` | It was a confusing night for everyone. I'd rather not add to the rumours. | Woh raat sabke liye uljhan bhari thi. Main afwaahein badhana nahi chahta. | new: the night |
+| `orin.night2` | I can't say much about that night, I'm sorry. Have you asked Sami? | Us raat ke baare mein zyada nahi bata sakta, maaf kijiye. Aapne Sami se poochha? | new: the night |
+| `orin.job1` | I keep the observatory, and I catalog every signal it receives. Quiet work, mostly. | Main observatory sambhalta hoon, aur yahan aane wala har signal catalog karta hoon. Zyada tar shaant kaam hai. | new: their job |
+| `orin.job2` | I listen to the sky and write down what I hear. It suits me. | Main aasmaan ko sunta hoon aur jo sunai de, likh leta hoon. Mujhe yahi pasand hai. | new: their job |
+| `orin.thanks1` | Not at all. Do take care out there. | Koi baat nahi. Bahar apna khayal rakhiyega. | new: thanks |
+| `orin.thanks2` | You're very kind. I'm always glad to talk. | Aap bahut achhe hain. Baat karke hamesha achha lagta hai. | new: thanks |
+| `orin.greeting1` | Good evening. Do come in out of the cold. | Namaste. Andar aaiye, bahar thand hai. | new: greetings |
+| `orin.greeting2` | I'm quite well, thank you. A little short of sleep. | Main theek hoon, shukriya. Bas neend thodi kam hui hai. | new: greetings |
 
 ## Hints
 

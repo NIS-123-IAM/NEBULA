@@ -48,14 +48,16 @@ def has_term(text: str, term: str) -> bool:
 
     A final * also allows longer forms. A leading = asks for exactly this spelling,
     for words that would otherwise fold into a common one: uttar (north), utar (get down).
+    A leading ^ allows it only as the first word: "Hi", but not "aap hi".
     """
-    phrase = term.strip("=*")
+    phrase = term.strip("^=*")
     if term.startswith("="):
         text, phrase = " ".join(words(text)), " ".join(words(phrase))
     else:
         text, phrase = fold(text), fold(phrase)
     end = "" if term.endswith("*") else r"(?![a-z0-9])"
-    return re.search(rf"(?<![a-z0-9]){re.escape(phrase)}{end}", text) is not None
+    start = "^" if term.startswith("^") else r"(?<![a-z0-9])"
+    return re.search(rf"{start}{re.escape(phrase)}{end}", text) is not None
 
 
 def looks_hinglish(text: str) -> bool:

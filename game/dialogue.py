@@ -13,7 +13,7 @@ from difflib import SequenceMatcher
 
 from game.ai.contracts import AIUnavailableError, DialogueReply, DialogueRequest
 from game.ai.manager import AIManager
-from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, SECRETS, STORY_BEATS
+from game.content import CHARACTERS, LOCATIONS, MISSING_PERSON, SECRETS, STORY_BEATS, TOPICS
 from game.hinglish import has_term, language_fault, looks_hinglish, uses_other_letters
 from game.language import current_language, is_hinglish, tr
 from game.models import GameState
@@ -292,6 +292,31 @@ def designer_line(character_id: str, state: GameState) -> str:
     return fresh_line(tuple(character["lines"]), character_id, state)
 
 
+def topic_line(raw_text: str, character_id: str, state: GameState) -> str | None:
+    """A designer line about what the player mentioned, or None if the character has none.
+
+    The player's words only choose among lines already written. Each line still goes
+    through the checks an AI line does, in both languages, as a last safeguard.
+    """
+    character = CHARACTERS[character_id]
+    if not _lines_available(state, character_id):
+        return None
+    for topic, terms in TOPICS.items():
+        lines = character["topic_lines"].get(topic, ())
+        needs = character.get("topics_after", {}).get(topic)
+        if not lines or (needs and not beat_happened(state, needs)):
+            continue
+        if not any(has_term(raw_text, term) for term in terms):
+            continue
+        safe = tuple(
+            line for line in lines
+            if not any(blocked_reason(DialogueReply(said), character_id, state) for said in (line, tr(line)))
+        )
+        if safe:
+            return fresh_line(safe, character_id, state)
+    return None
+
+
 def _words(text: str) -> list[str]:
     return _normalize(text).split()
 
@@ -346,7 +371,8 @@ def character_line(
     stand in. Every proposal goes through the same safety checks.
     """
     if is_hinglish() and not HINGLISH_AI:
-        ai_manager = None
+        line = topic_line(raw_text, character_id, state) or designer_line(character_id, state)
+        return DialogueOutcome(line, "designer")
     if ai_manager is None or not callable(getattr(ai_manager, "reply", None)):
         return DialogueOutcome(designer_line(character_id, state), "designer")
     try:

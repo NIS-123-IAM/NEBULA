@@ -105,6 +105,7 @@ def story_lines() -> dict[str, str]:
                   "deflect": [line for _, line in person.get("deflections", ())],
                   "reaction": person.get("reactions", {}).values(),
                   "pressed": [person["pressed_line"]] if "pressed_line" in person else []}
+        groups.update(person["topic_lines"])
         for group, texts in groups.items():
             for number, text in enumerate(texts, 1):
                 if text not in lines.values():

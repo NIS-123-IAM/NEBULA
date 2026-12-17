@@ -99,6 +99,37 @@ When an AI-written line is blocked, the character says one of their "unsure" lin
 | Sami Reed | "I... I don't know. I was in the back room." / "I'm not sure. Sorry. It was dark, and I was busy with the equipment." / "I really can't say. I wish I could, I... sorry." |
 | Orin Bell | "I'm afraid I can't help with that." / "That's rather outside what I know, I'm sorry." / "I wish I could tell you more. I'm afraid I can't." |
 
+#### Topic lines
+
+In Hinglish the characters speak only designer lines. So that a reply still feels like an answer, the character picks a line about what the player mentioned, if they have one; otherwise their extra designer lines go round as usual. A topic line follows every rule an AI line does: it never gives away a secret before its beat. Orin's are his cover story and stop when he confesses. Asked about a bell, he is merely evasive and changes the subject.
+
+| Character | Topic | Lines |
+| --- | --- | --- |
+| Mara Vale | Accusations | "I've told you what I saw. Check it." / "Ask me straight and I'll answer straight." / "I don't point fingers without proof. Neither should you." |
+| Mara Vale | Dr. Voss | "Dr. Voss asked me about those readings more than once. He never said why." / "I didn't see him that night. Start with the people who did." / "He kept his work to himself. I didn't push him on it." |
+| Mara Vale | The storm | "Bad storm. Shops shut, lights out. People first, repairs after." / "I've been going door to door since the storm. People need checking on." |
+| Mara Vale | The night | "That night I was seeing to the town. I didn't see what happened at the clinic." / "Check the times. Who was where, and when." |
+| Mara Vale | Their job | "I'm the town coordinator. When something goes wrong in Lumen, I get people organized." / "I look after the town. Right now that means checking on everyone." |
+| Mara Vale | Thanks | "No need. Just bring me facts." / "That's what I'm here for." |
+| Mara Vale | Greetings | "Hello. What do you need to know?" / "Tired, but on my feet. What have you found?" |
+| Sami Reed | Accusations | "I'm not lying. I know how it looks, but I'm not." / "Please don't say it like that. I'd never hurt him." / "Ask me calmly, please. I can't think when people push." |
+| Sami Reed | The bell (only after his confession) | "A small bell, like keys. Near the front door. That's all I heard." / "I don't know whose bell it was. I only heard it. I didn't see anyone." / "I keep thinking about that little bell. I wish I'd gone to look." |
+| Sami Reed | Dr. Voss | "He signed the visitor log, like everyone does. I... that's what I remember." / "He came at dusk. I didn't see him leave. I'm sorry, I really didn't." / "I hope he's all right. I think about it, and then I, um... check the equipment again." |
+| Sami Reed | The storm | "The storm cut the power. The equipment hates that. Sorry, I'm rambling." / "I don't like storms. First everything flickers, then everyone wants answers." |
+| Sami Reed | The night | "When the lights went, I was in the back room with the generator. I mean... that's where I was." / "It was dark. I spent the whole blackout in the back room." |
+| Sami Reed | Their job | "I look after the clinic's equipment. If something breaks, I fix it. Usually." / "I'm just the technician. Machines are easier than people, honestly." |
+| Sami Reed | Thanks | "Oh. Um, sure. Thank you for asking nicely." / "It's okay. I should get back to the equipment." |
+| Sami Reed | Greetings | "Oh, hello. Sorry, you startled me." / "I'm fine. Just tired. It's been two days." |
+| Orin Bell | Accusations | "That's a heavy thing to say. I hope you're sure." / "I understand you're worried. We all are." |
+| Orin Bell | The bell | "How curious. I couldn't say what that might be." / "Is it important? Do sit down, it's cold outside." |
+| Orin Bell | The signal | "The source is unclear, I'm afraid. I wouldn't read too much into it." / "It was a brief signal. After that, only noise." / "I logged it, as I log everything. There isn't much more to tell." |
+| Orin Bell | Dr. Voss | "Elian was always chasing the next question. It's like him to lose track of time." / "A remarkable mind, Elian. I do hope he's keeping warm." / "Perhaps Sami could tell you more. He was the one at the clinic." |
+| Orin Bell | The storm | "A dreadful storm. I've rarely known one so loud." / "We have our own batteries here, so the storm troubled us less than most." |
+| Orin Bell | The night | "It was a confusing night for everyone. I'd rather not add to the rumours." / "I can't say much about that night, I'm sorry. Have you asked Sami?" |
+| Orin Bell | Their job | "I keep the observatory, and I catalog every signal it receives. Quiet work, mostly." / "I listen to the sky and write down what I hear. It suits me." |
+| Orin Bell | Thanks | "Not at all. Do take care out there." / "You're very kind. I'm always glad to talk." |
+| Orin Bell | Greetings | "Good evening. Do come in out of the cold." / "I'm quite well, thank you. A little short of sleep." |
+
 ### Dr. Elian Voss
 
 Voss appears only in the ending. He is hurt, cold and relieved, and still more excited about the signal than about being rescued.
