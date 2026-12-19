@@ -248,8 +248,7 @@ python tools/hinglish_review.py check    # every line present, placeholders kept
 python tools/hinglish_review.py apply    # writes NEBULA-story.md, game/hinglish.json and the Godot labels
 ```
 
-A text with no applied Hinglish version is shown in English. Until the first `apply`,
-that is every text.
+A text with no applied Hinglish version is shown in English.
 
 ### Portraits
 
