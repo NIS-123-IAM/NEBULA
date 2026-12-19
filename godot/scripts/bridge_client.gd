@@ -17,6 +17,8 @@ const CONNECT_TIMEOUT_SECONDS := 3.0
 
 var base_url := DEFAULT_URL
 var busy := false
+## The language the server answers in ("en" or "hi"): the player's choice, sent with every request.
+var language := "en"
 
 var _http: HTTPRequest
 var _path := ""
@@ -42,7 +44,8 @@ func post_json(path: String, body: Dictionary) -> bool:
 func _send(path: String, method: int, body: String) -> bool:
 	if busy:
 		return false
-	var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
+	var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json",
+		"X-Nebula-Language: " + language])
 	var error := _http.request(base_url + path, headers, method, body)
 	if error != OK:
 		unreachable.emit("Could not send the request to %s (error %d)." % [base_url, error])

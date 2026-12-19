@@ -39,6 +39,10 @@ discover clues without selecting a predefined mission path.
   (`installer/nebula.iss`, `tools/HOW-TO-PLAY.txt`); `licenses/` holds the licenses it ships.
 - `tools/build_update.py` builds an update installer that ships only what changed
   (`installer/nebula-update.iss`); `tools/check_update.py` tests one end to end on a PC.
+- `game/language.py` gives every text its Hinglish version (`game/hinglish.json`) when the
+  player chose Hinglish; `game/hinglish.py` reads Hinglish in its many spellings.
+  `tools/hinglish_review.py` checks and applies the reviewed lines (`HINGLISH-REVIEW.md`).
+- `tools/measure_dialogue.py` measures the AI's replies: variety, secrets, speed.
 - `game/updates.py` checks GitHub for a newer release, for the notice on the title screen.
 - `godot/` is the Godot 4 project for the walkable 2D screen. It is presentation only:
   it draws what the Python server sends and sends what the player does. Its storm-night
@@ -47,7 +51,7 @@ discover clues without selecting a predefined mission path.
   (`game/portraits.py`, rules in NEBULA-story.md); the files are listed in `godot/ASSETS.md`.
   It has a title screen, a notebook, an ending screen with credits, and settings
   (brightness, volume, "reduce flashing", touch controls, the Python path) on the title
-  screen and in the pause menu, plus "check for updates" on the title screen; the Story button rereads the objective and opening.
+  screen and in the pause menu, a language button (English or Hinglish), plus "check for updates" on the title screen; the Story button rereads the objective and opening.
 
 ## Run
 
@@ -215,6 +219,36 @@ the Hilltop Observatory, and a ridge path blocked by storm debris.
 | Notebook (clues, and statements with who said them; new entries are marked) | N | Notebook button |
 | Hint | H | Hint button |
 | Pause menu (New game, settings, Quit) | Esc | Menu button |
+
+### Language: English or Hinglish
+
+The "Language" button on the title screen, in Settings and in the pause menu switches
+between English and Hinglish (Hindi in English letters) at any time. The choice is kept in
+Godot's user settings, not in the save: the same save plays in either language, and saves,
+knowledge and events stay in English. The terminal game is in English only.
+
+**Hinglish uses written designer lines, not the AI.** In live tests the small model's
+Hinglish was too often confused or gave false clues. So that a reply still feels like an
+answer, Python looks for a topic in what the player typed (Voss, the storm, that night, the
+character's job, the bell, the signal, thanks, greetings, accusations), in English or
+Hinglish and in any common spelling, and picks that character's line for it. With no match,
+their usual lines go round. English mode still uses the AI. A playtest build still needs
+the AI model on first launch, whichever language is chosen.
+
+The topic lines are in NEBULA-story.md ("Topic lines") and `game/content.py`. The Hinglish
+AI code is kept but switched off in `game/dialogue.py`, for a better model later:
+`HINGLISH_AI` lets the AI write Hinglish, and `TRANSLATION_CHECK` adds a second safety check
+that translates each line to English. `python tools/measure_dialogue.py --language hi`
+tries it without changing the game (`--translation-check` and `--cpu` are optional).
+
+To change Hinglish text, edit the Hinglish column of `HINGLISH-REVIEW.md`, then:
+
+```sh
+python tools/hinglish_review.py check    # every line present, placeholders kept
+python tools/hinglish_review.py apply    # writes NEBULA-story.md, game/hinglish.json and the Godot labels
+```
+
+A text with no applied Hinglish version is shown in English.
 
 ### Portraits
 

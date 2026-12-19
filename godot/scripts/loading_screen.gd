@@ -52,7 +52,7 @@ func set_download(status: String, completed: int, total: int) -> void:
 	_download.visible = total > 0
 	if total > 0:
 		_bar.value = 100.0 * completed / total
-		_amount.text = "%s of %s (%d%%)" % [_gigabytes(completed), _gigabytes(total), int(_bar.value)]
+		_amount.text = tr("%s of %s (%d%%)") % [_gigabytes(completed), _gigabytes(total), int(_bar.value)]
 
 
 static func _gigabytes(bytes: int) -> String:
@@ -122,6 +122,7 @@ func show_failure(kind: String, message: String, details: String, python_path: S
 		_:
 			_error_title.text = "The NEBULA server didn't start"
 			_error_text.text = (message + "\n" if message != "" else "") + "Its last lines:"
+	_error_text.text = Ui.say(_error_text.text)
 	var tail := Array(details.split("\n")).slice(-8)
 	_details.text = "\n".join(tail).strip_edges()
 	_details.visible = _details.text != ""

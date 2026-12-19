@@ -16,6 +16,7 @@ import threading
 import unittest
 import zlib
 from pathlib import Path
+from unittest.mock import patch
 
 from game.bridge import BridgeServer, GameBridge
 from game.content import (
@@ -23,6 +24,7 @@ from game.content import (
 )
 from game.credits import BUILT_WITH, SOUNDS, TEAM
 from game.engine import CASE_SOLVED_REPLY, process_action
+from game.language import CATALOG
 from game.save_lock import ALREADY_RUNNING, SaveLock
 from game.session import NEW_GAME_QUESTION
 from game.state import new_game_state
@@ -212,6 +214,11 @@ class GodotScreenTests(unittest.TestCase):
         check = UpdateCheck(lambda: [{"tag_name": "v9.0.0", "html_url": url}])
         self.scenario("updates", updates=check, version="9.0.0", url=url)
         self.assertEqual(check.status()["version"], "9.0.0")
+
+    def test_the_language_can_be_switched_on_the_title_and_in_the_pause_menu(self) -> None:
+        with patch.dict(CATALOG, {OBJECTIVE: "Dr. Voss ko dhoondhiye."}):
+            bridge = self.scenario("language", english=OBJECTIVE, hinglish="Dr. Voss ko dhoondhiye.", opening=OPENING)
+        self.assertEqual(bridge.state.action_history, [])
 
     def test_with_the_update_check_off_nothing_is_asked(self) -> None:
         asked = []

@@ -20,6 +20,7 @@ signal touch_setting_changed(enabled: bool)
 signal brightness_changed(value: float)
 signal volume_changed(value: float)
 signal reduce_flashing_changed(enabled: bool)
+signal language_changed(code: String)
 signal story_pressed
 signal notebook_pressed
 signal story_closed
@@ -57,9 +58,12 @@ var _portrait: TextureRect
 var _portrait_path := ""
 var _thinking: Label
 var _thinking_time := 0.0
+var _dialogue_female := false
 var _brightness: HSlider
 var _volume: HSlider
 var _flashing_toggle: CheckButton
+var _language: Button
+var _language_code := "en"
 var _story: ColorRect
 var _story_text: Label
 var _story_button: Button
@@ -126,7 +130,9 @@ func set_status(text: String) -> void:
 
 # Dialogue.
 
-func open_dialogue(person_id: String, person_name: String, expression: String = "neutral") -> void:
+func open_dialogue(person_id: String, person_name: String, expression: String = "neutral",
+		female: bool = false) -> void:
+	_dialogue_female = female
 	dialogue_open = true
 	dialogue_person = person_id
 	_dialogue_name.text = person_name
@@ -144,7 +150,7 @@ func dialogue_line(text: String, from_player: bool = false) -> void:
 		return
 	if from_player:
 		_dialogue_log.push_color(PLAYER_COLOR)
-		_dialogue_log.add_text("You: " + text.strip_edges())
+		_dialogue_log.add_text(tr("You:") + " " + text.strip_edges())
 		_dialogue_log.pop()
 	else:
 		_dialogue_log.add_text(text.strip_edges())
@@ -188,7 +194,7 @@ func thinking_shown() -> bool:
 func _process(delta: float) -> void:
 	if _thinking.visible:
 		_thinking_time += delta
-		_thinking.text = "thinking" + ".".repeat(1 + int(_thinking_time * 3.0) % 3)
+		_thinking.text = Ui.about("thinking", _dialogue_female) + ".".repeat(1 + int(_thinking_time * 3.0) % 3)
 
 
 func close_dialogue() -> void:
@@ -262,9 +268,9 @@ func set_confirming_new_game(confirming: bool) -> void:
 ## manual: the server is started by hand, so say how; otherwise Retry restarts it.
 func show_offline(message: String, manual: bool = true, details: String = "") -> void:
 	if manual:
-		_offline_text.text = message + "\n\nStart it from the NEBULA folder with:\n\n    python server.py\n\nthen press Retry."
+		_offline_text.text = Ui.say(message + "\n\nStart it from the NEBULA folder with:\n\n    python server.py\n\nthen press Retry.")
 	else:
-		_offline_text.text = message + ("\n\n" + details if details != "" else "") + "\n\nPress Retry to start it again."
+		_offline_text.text = Ui.say(message + ("\n\n" + details if details != "" else "") + "\n\nPress Retry to start it again.")
 	_offline.visible = true
 
 
@@ -332,6 +338,16 @@ func set_settings(brightness: float, volume: float, reduce_flashing: bool) -> vo
 
 func settings() -> Dictionary:
 	return {"brightness": _brightness.value, "volume": _volume.value, "reduce_flashing": _flashing_toggle.button_pressed}
+
+
+## Show which language is chosen. Pressing the button picks the next one.
+func set_language(code: String) -> void:
+	_language_code = code
+	_language.text = tr("Language: %s") % Ui.language_name(code)
+
+
+func language_text() -> String:
+	return _language.text
 
 
 func set_busy(busy: bool) -> void:
@@ -536,6 +552,8 @@ func _build_pause(root: Control) -> void:
 	_confirm_row.add_child(question)
 	_confirm_row.add_child(_button("Yes", func() -> void: new_game_answered.emit("yes")))
 	_confirm_row.add_child(_button("No", func() -> void: new_game_answered.emit("no")))
+	_language = _button("", func() -> void: language_changed.emit(Ui.next_language(_language_code)))
+	box.add_child(_language)
 	_touch_toggle = CheckButton.new()
 	_touch_toggle.text = "Show touch controls"
 	_touch_toggle.toggled.connect(func(on: bool) -> void: touch_setting_changed.emit(on))
@@ -638,7 +656,7 @@ func _on_dialogue_send() -> void:
 
 func _on_show_chosen(index: int) -> void:
 	if index >= 0 and index < _show_ids.size():
-		dialogue_line("[You show: %s]" % _dialogue_show.get_popup().get_item_text(index), true)
+		dialogue_line(tr("[You show: %s]") % _dialogue_show.get_popup().get_item_text(index), true)
 		dialogue_showed.emit(_show_ids[index])
 
 

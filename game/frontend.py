@@ -7,6 +7,7 @@ from game.content import (
 )
 from game.credits import credits
 from game.engine import ending_lines
+from game.language import tr
 from game.models import GameState
 from game.session import HELP_TEXT
 from game.state import new_game_state
@@ -17,36 +18,40 @@ CLARIFY_HELP = "If asked to clarify an action, answer with the missing place or 
 
 
 def help_text() -> str:
-    return f"{HELP_TEXT}\n{CLARIFY_HELP}"
+    return f"{tr(HELP_TEXT)}\n{tr(CLARIFY_HELP)}"
 
 
 def locations_line(state: GameState) -> str:
     """The startup list of places: open ones only, so a locked place stays unnamed."""
-    return "Locations: " + ", ".join(LOCATIONS[place]["name"] for place in open_locations(state))
+    return tr("Locations: ") + ", ".join(LOCATIONS[place]["name"] for place in open_locations(state))
 
 
 def story_text() -> str:
     """The objective and the opening story, for a screen to show or reshow."""
-    return f"{OBJECTIVE}\n{OPENING}"
+    return f"{tr(OBJECTIVE)}\n{tr(OPENING)}"
+
+
+def _resume_line(state: GameState) -> str:
+    return tr("You resume your search in {place}.", place=LOCATIONS[state.player_location]["name"])
 
 
 def opening_text(state: GameState, resumed: bool) -> str:
     """The objective and the opening (or where the player resumes), without the
     terminal's typed-command help: for screens that are played with controls."""
     if resumed:
-        return f"{OBJECTIVE}\nYou resume your search in {LOCATIONS[state.player_location]['name']}."
+        return f"{tr(OBJECTIVE)}\n{_resume_line(state)}"
     return story_text()
 
 
 def start_text(state: GameState, resumed: bool) -> str:
     """The text shown when a game starts or resumes."""
-    lines = ["", GAME_TITLE, "", OBJECTIVE]
+    lines = ["", GAME_TITLE, "", tr(OBJECTIVE)]
     if resumed:
-        lines.append(f"You resume your search in {LOCATIONS[state.player_location]['name']}.")
+        lines.append(_resume_line(state))
     else:
-        lines.append(OPENING)
+        lines.append(tr(OPENING))
     lines.append(locations_line(state))
-    lines.append("Characters: " + ", ".join(person["name"] for person in CHARACTERS.values()))
+    lines.append(tr("Characters: ") + ", ".join(person["name"] for person in CHARACTERS.values()))
     lines.append(help_text())
     return "\n".join(lines)
 
@@ -68,11 +73,11 @@ def ending_view(state: GameState) -> dict:
     actions = sum(1 for record in state.action_history if record.accepted)
     summary = []
     if path and f"path_{path.lower()}" in ENDING_SCREEN:
-        summary.append(ENDING_SCREEN[f"path_{path.lower()}"])
-    summary.append(ENDING_SCREEN["evidence"].format(found=found, total=len(EVIDENCE)))
-    summary.append(ENDING_SCREEN["actions"].format(count=actions))
+        summary.append(tr(ENDING_SCREEN[f"path_{path.lower()}"]))
+    summary.append(tr(ENDING_SCREEN["evidence"]).format(found=found, total=len(EVIDENCE)))
+    summary.append(tr(ENDING_SCREEN["actions"]).format(count=actions))
     return {
-        "title": ENDING_SCREEN["title"],
+        "title": tr(ENDING_SCREEN["title"]),
         "text": "\n".join(ending_lines(path)),
         "path": path,
         "evidence_found": found,

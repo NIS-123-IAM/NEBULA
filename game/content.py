@@ -86,6 +86,8 @@ LOCATIONS = {
 CHARACTERS = {
     "mara_vale": {
         "name": "Mara Vale",
+        # Hindi verbs follow it (story: Gender).
+        "gender": "female",
         "role": "Town coordinator",
         "location": "town_square",
         "profile": "Practical and watchful; she organizes the town during emergencies.",
@@ -108,6 +110,39 @@ CHARACTERS = {
             "I don't trade in gossip. Bring me something solid.",
             "Voss kept odd hours. Nobody thought much of it.",
         ),
+        # Lines about what the player mentioned (story: topic lines); TOPICS has the words.
+        "topic_lines": {
+            "accusation": (
+                "I've told you what I saw. Check it.",
+                "Ask me straight and I'll answer straight.",
+                "I don't point fingers without proof. Neither should you.",
+            ),
+            "voss": (
+                "Dr. Voss asked me about those readings more than once. He never said why.",
+                "I didn't see him that night. Start with the people who did.",
+                "He kept his work to himself. I didn't push him on it.",
+            ),
+            "storm": (
+                "Bad storm. Shops shut, lights out. People first, repairs after.",
+                "I've been going door to door since the storm. People need checking on.",
+            ),
+            "night": (
+                "That night I was seeing to the town. I didn't see what happened at the clinic.",
+                "Check the times. Who was where, and when.",
+            ),
+            "job": (
+                "I'm the town coordinator. When something goes wrong in Lumen, I get people organized.",
+                "I look after the town. Right now that means checking on everyone.",
+            ),
+            "thanks": (
+                "No need. Just bring me facts.",
+                "That's what I'm here for.",
+            ),
+            "greeting": (
+                "Hello. What do you need to know?",
+                "Tired, but on my feet. What have you found?",
+            ),
+        },
         # Said when confronted with nothing that moves the story.
         "pressed_line": "If you find something, tell me. I can't organize a search on rumours.",
         # Shown when her AI-written line is blocked (story: unsure lines).
@@ -132,11 +167,18 @@ CHARACTERS = {
             "never been one for old maps", "never seen the old maps", "digital maps",
             "never been to lumen",
         ),
+        # The same rules for her Hinglish lines (spelling variants are matched by game/hinglish.py).
+        "never_says_hi": (
+            "doshi", "mujrim", "gunehgar", "apradhi", "kasoorvar", "jhooth bol raha", "jhooth bol rahe",
+            "jhooth bolta", "jhooth bolte", "chhupa raha", "chhupa rahe", "usi ne kiya",
+            "purane map nahi", "purane maps nahi", "koi map nahi", "lumen kabhi nahi",
+        ),
         # Things she knows: a line naming one while denying knowledge is blocked.
         "known_topics": ("map", "maps"),
     },
     "sami_reed": {
         "name": "Sami Reed",
+        "gender": "male",
         "role": "Clinic technician",
         "location": "clinic",
         "profile": "Patient and precise; Sami maintains the clinic's equipment.",
@@ -160,6 +202,46 @@ CHARACTERS = {
             "I fix things. That's all I do.",
             "Sorry, I keep looking at the back room. It's a habit. Don't read anything into it.",
         ),
+        # Lines about what the player mentioned (story: topic lines); TOPICS has the words.
+        "topic_lines": {
+            "accusation": (
+                "I'm not lying. I know how it looks, but I'm not.",
+                "Please don't say it like that. I'd never hurt him.",
+                "Ask me calmly, please. I can't think when people push.",
+            ),
+            "bell": (
+                "A small bell, like keys. Near the front door. That's all I heard.",
+                "I don't know whose bell it was. I only heard it. I didn't see anyone.",
+                "I keep thinking about that little bell. I wish I'd gone to look.",
+            ),
+            "voss": (
+                "He signed the visitor log, like everyone does. I... that's what I remember.",
+                "He came at dusk. I didn't see him leave. I'm sorry, I really didn't.",
+                "I hope he's all right. I think about it, and then I, um... check the equipment again.",
+            ),
+            "storm": (
+                "The storm cut the power. The equipment hates that. Sorry, I'm rambling.",
+                "I don't like storms. First everything flickers, then everyone wants answers.",
+            ),
+            "night": (
+                "When the lights went, I was in the back room with the generator. I mean... that's where I was.",
+                "It was dark. I spent the whole blackout in the back room.",
+            ),
+            "job": (
+                "I look after the clinic's equipment. If something breaks, I fix it. Usually.",
+                "I'm just the technician. Machines are easier than people, honestly.",
+            ),
+            "thanks": (
+                "Oh. Um, sure. Thank you for asking nicely.",
+                "It's okay. I should get back to the equipment.",
+            ),
+            "greeting": (
+                "Oh, hello. Sorry, you startled me.",
+                "I'm fine. Just tired. It's been two days.",
+            ),
+        },
+        # Topics that open only after a story beat.
+        "topics_after": {"bell": "sami_confession"},
         # Said when the player shows him an item, by knowledge label.
         "reactions": {"clinic_log": "I didn't tear anything. I swear."},
         # Said when confronted with nothing that moves the story.
@@ -198,6 +280,19 @@ CHARACTERS = {
             "door chime", "doorbell", "door bell", "bell on the door", "door jingles",
             "wind chime",
         ),
+        # The same rules for his Hinglish lines.
+        "never_says_hi": (
+            "jaate dekha", "jaate hue dekha", "jaate huye dekha", "jaate hue bhi dekha", "nikalte dekha",
+            "nikalte hue dekha", "akele gaye", "akele chale gaye", "akele nikle", "maine phaad*",
+            "maine hi phaad*", "kuch nahi suna", "kuch bhi nahi suna", "kuch suna nahi", "awaaz nahi suni",
+            "awaaz nahi thi", "awaaz nahi aayi", "koi nahi aaya", "kuch ajeeb nahi", "woh nahi gaye",
+            "woh gaye nahi", "kabhi nahi gaye", "yahin ruke", "mere saath the", "mere saath back room",
+            "darwaze ki ghanti", "door ki ghanti", "storage ki", "counter par",
+            # Found in a live probe: he denied the bell he heard.
+            "ghanti nahi", "ghanti ko nahi", "ghanti suni nahi", "ghanti suni hi nahi", "ghanti kabhi nahi",
+            "ghanti ki awaaz nahi", "koi ghanti nahi", "kisi bhi ghanti", "bell nahi", "bell ko nahi",
+            "bell suna nahi", "bell suni nahi",
+        ),
         # Explanations that are fine alone but explain the bell away when it is mentioned.
         "unexplained": (
             {
@@ -222,11 +317,22 @@ CHARACTERS = {
                     # Agreeing with the player's own guess, or making the bell a fixture.
                     "possibility", "i suppose", "always been", "been there",
                 ),
+                "topic_hi": ("ghanti*", "chaabi*", "key ring", "bell", "keys", "khanak*", "=jhankaar*",
+                             "=jhankar*", "baji", "bajti"),
+                "explanations_hi": (
+                    "storm ki", "storm ke", "storm se", "storm thi", "toofan*", "hawa", "hawaon", "shayad",
+                    "lagta hai", "ho sakta hai", "ho sakti hai", "hogi", "hoga", "honge", "meri ghanti",
+                    "meri chaabi*", "meri hi", "hamari", "clinic ki", "clinic ke", "storage", "counter",
+                    "gir gayi", "giri", "girne", "generator ki", "generator ke", "generator se",
+                    "generator ko", "equipment", "monitor", "phone", "patient*", "darwaza hi", "door hi",
+                    "matlab nahi", "bas door", "bas darwaz*", "sirf door", "sirf darwaz*",
+                ),
             },
         ),
     },
     "orin_bell": {
         "name": "Orin Bell",
+        "gender": "male",
         "role": "Observatory keeper",
         "location": "observatory",
         "profile": "Curious and reserved; Orin catalogs every signal the observatory receives.",
@@ -251,6 +357,47 @@ CHARACTERS = {
             "I'm sure there's a sensible explanation. There usually is.",
             "The storm took out the road lights. I do hope everyone got home safely.",
         ),
+        # Lines about what the player mentioned (story: topic lines); TOPICS has the words.
+        "topic_lines": {
+            "accusation": (
+                "That's a heavy thing to say. I hope you're sure.",
+                "I understand you're worried. We all are.",
+            ),
+            "bell": (
+                "How curious. I couldn't say what that might be.",
+                "Is it important? Do sit down, it's cold outside.",
+            ),
+            "signal": (
+                "The source is unclear, I'm afraid. I wouldn't read too much into it.",
+                "It was a brief signal. After that, only noise.",
+                "I logged it, as I log everything. There isn't much more to tell.",
+            ),
+            "voss": (
+                "Elian was always chasing the next question. It's like him to lose track of time.",
+                "A remarkable mind, Elian. I do hope he's keeping warm.",
+                "Perhaps Sami could tell you more. He was the one at the clinic.",
+            ),
+            "storm": (
+                "A dreadful storm. I've rarely known one so loud.",
+                "We have our own batteries here, so the storm troubled us less than most.",
+            ),
+            "night": (
+                "It was a confusing night for everyone. I'd rather not add to the rumours.",
+                "I can't say much about that night, I'm sorry. Have you asked Sami?",
+            ),
+            "job": (
+                "I keep the observatory, and I catalog every signal it receives. Quiet work, mostly.",
+                "I listen to the sky and write down what I hear. It suits me.",
+            ),
+            "thanks": (
+                "Not at all. Do take care out there.",
+                "You're very kind. I'm always glad to talk.",
+            ),
+            "greeting": (
+                "Good evening. Do come in out of the cold.",
+                "I'm quite well, thank you. A little short of sleep.",
+            ),
+        },
         # His lines and cover facts are his cover story, so they stop once he has confessed.
         "lines_until": "orin_confession",
         "unsure_lines": (
@@ -266,6 +413,13 @@ CHARACTERS = {
         "cover_facts": (
             "Your cover story: a signal came in around the time Dr. Voss vanished, and its "
             "source is unclear.",
+        ),
+        # What his cover story must not say in Hinglish, from live probes: that he was at
+        # the clinic, or with Dr. Voss, on the night of the storm.
+        "cover_never_says_hi": (
+            "main us raat", "main uss raat", "main raat bhar", "main clinic", "main bhi clinic",
+            "main bhi wahan", "main bhi wahin", "hum dono", "main unke saath", "main uske saath",
+            "main voss ke saath", "main dr voss ke saath", "main elian ke saath",
         ),
         # Confronted with too little evidence to confess, by how much he faces.
         "deflections": (
@@ -285,6 +439,45 @@ CONFRONTATIONAL_WORDS = (
     "liar", "guilty", "confront", "threaten", "admit", "confess", "hiding", "culprit",
     "your fault", "did it", "did something",
 )
+# The same in Hinglish ("aap jhooth bol rahe ho"), in any common spelling.
+CONFRONTATIONAL_WORDS_HI = (
+    "jhooth*", "jhut*", "chhupa", "chhupa*", "chhipa*", "doshi", "mujrim", "gunehgar", "apradhi",
+    "kasoor*", "ilzaam*", "dhamki", "kabool*", "qubool*", "kubool*", "aapki galti", "tumhari galti",
+    "teri galti", "aapne kiya", "aapne hi kiya", "tumne kiya", "tumne hi kiya", "aapne kuch kiya",
+    "tumne kuch kiya", "sach batao", "sach bolo", "sach bataiye", "sach sach",
+)
+
+# What the player can mention, most telling first, in any common spelling of English or
+# Hinglish (see has_term in game/hinglish.py for =, ^ and *). A character answers the
+# first topic they have a line for.
+TOPICS = {
+    "accusation": (*(f"={word}" for word in CONFRONTATIONAL_WORDS), *CONFRONTATIONAL_WORDS_HI),
+    "bell": ("bell*", "ghanti*", "chaabi*", "keys", "key ring", "keyring", "jingl*"),
+    "signal": ("signal*", "receiver", "reading*", "transmission*"),
+    "voss": (
+        "voss", "elian", "doctor", "scientist", "missing", "gayab", "laapata", "him", "did he", "was he",
+        "is he", "unhe", "unko", "unhone", "unke baare",
+    ),
+    "storm": (
+        "storm*", "toofan*", "tufan*", "mausam", "mosam", "weather", "baarish*", "rain", "raining", "thand*", "cold",
+        "wind", "bijli kadak*",
+    ),
+    "night": (
+        "that night", "the night", "last night", "us raat", "uss raat", "kal raat", "woh raat", "raat ko",
+        "raat mein", "blackout", "andher*", "light", "lights", "bijli", "power", "generator", "ajeeb*",
+        "strange", "what happened", "kya hua", "where were you", "kahan the", "kahan thi",
+    ),
+    "job": (
+        "job", "work", "kaam", "naukri", "duty", "what do you do", "kya karte", "kya karti", "apne baare",
+        "about yourself", "who are you", "kaun ho", "kaun hain", "aap kaun",
+    ),
+    "thanks": ("thanks", "thank", "thankyou", "thx", "shukriya*", "dhanyavaad*", "dhanyawad*", "meherbani"),
+    "greeting": (
+        "^hi", "hello", "hey", "namaste*", "namaskar*", "good evening", "good morning", "how are you",
+        "how are things", "holding up", "kaise ho", "kaise hain", "kaisi ho", "kaisi hain", "kya haal",
+        "haal chaal", "sab theek", "theek ho", "theek hain",
+    ),
+}
 
 # Designer-written story beats. Python decides when each happens (game/story.py);
 # the AI never writes them. Each beat's text becomes a claim by its character.
@@ -345,11 +538,21 @@ SECRETS = (
             "hilltop",
             "higher up", "abandoned", "wilderness",
         ),
+        "terms_hi": (
+            "=uttar", "=uttari", "utar ki taraf", "utar taraf", "dakshin", "purab",
+            "poorab", "pashchim", "disha", "pahad*", "pahar*", "raasta", "raaste", "raaston", "pagdandi", "jungle", "jangal*", "upar", "oonchai*", "ooncha",
+            "oonchi", "phansa", "phanse", "phans gaye", "phas gaye", "atke hue", "zakhmi", "ghayal", "chot",
+            "takhna", "takhne", "moch", "khandar*", "veeran", "sunsaan", "us taraf", "us or", "doob*",
+        ),
     },
     {
         "id": "orin_trip",
         "known_by": ("Orin Bell's confession",),
         "terms": ("promise", "promised", "left him", "went with", "took him", "walked him", "tore"),
+        "terms_hi": (
+            "vaada*", "vachan", "chhod aaya", "chhod diya", "chhod kar", "chhod ke", "akela chhod*",
+            "saath gaya", "saath gaye", "saath chala*", "saath nikla*", "le gaya", "le gaye", "phaad*",
+        ),
     },
     {
         "id": "generator",
@@ -358,27 +561,35 @@ SECRETS = (
             "forgot", "fuel", "refuel", "refuelled", "refueled", "fill", "filled", "my fault",
             "didn't mean to", "it was me",
         ),
+        "terms_hi": (
+            "bhool*", "bhul gay*", "diesel", "petrol", "=tel", "eendhan", "bharna", "bharne", "bhara nahi",
+            "nahi bhara", "meri galti", "meri wajah", "meri vajah",
+        ),
     },
     {
         "id": "bell",
         "known_by": ("Sami Reed's confession", "belled_key_ring"),
         "terms": ("bell", "bells", "jingle", "jingled", "jingling", "keys", "key ring", "keyring"),
+        "terms_hi": ("ghanti*", "ghungroo*", "chaabi*", "=jhankaar*", "=jhankar*", "khanak*", "baji", "bajti", "bajne"),
     },
     {
         "id": "torn_log",
         "known_by": ("clinic_log",),
         "terms": ("torn", "tore", "tear", "ripped", "page"),
+        "terms_hi": ("phata", "phati", "phate", "phaad*", "panna", "panne", "kaagaz*"),
     },
     {
         "id": "signal",
         "known_by": ("observatory_signal", "Orin Bell's statement"),
         "terms": ("signal", "signals", "receiver", "transmission", "reading came"),
+        "terms_hi": ("sanket*", "sandesh*", "tarang*"),
     },
     {
         # Only Voss, at the very end, says where the signal is from.
         "id": "signal_origin",
         "known_by": (),
         "terms": ("earth", "alien", "aliens", "extraterrestrial", "outer space"),
+        "terms_hi": ("prithvi", "dharti", "antariksh*", "space se", "dusri duniya", "aasmaan se"),
     },
 )
 

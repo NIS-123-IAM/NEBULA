@@ -36,6 +36,21 @@ class AIManager:
             raise AIUnavailableError("The configured AI provider returned an invalid reply.")
         return result
 
+    def translate(self, line: str) -> str:
+        """A Hinglish line in English, only for the safety checks; never shown."""
+        translate = getattr(self._provider, "translate", None)
+        if translate is None:
+            raise AIUnavailableError("The configured AI provider does not translate.")
+        try:
+            result = translate(line)
+        except AIUnavailableError:
+            raise
+        except Exception as exc:
+            raise AIUnavailableError("The configured AI provider failed.") from exc
+        if not isinstance(result, str) or not result.strip():
+            raise AIUnavailableError("The configured AI provider returned no translation.")
+        return result
+
     def interpret(self, request: AIRequest) -> Interpretation:
         try:
             result = self._provider.interpret(request)

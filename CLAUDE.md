@@ -27,6 +27,15 @@ NEBULA is a game where the AI is a hidden story director, not a helper. The desi
 - Solutions must work for every location and character, never hardcoded for one case.
 - Verify AI features with live Ollama runs, not just mocked tests, before calling them done.
 
+## Token efficiency
+
+- Read only the part of a file you need (search first, then read by line range); don't re-read files you just edited.
+- Run only related tests while working; full suite once per commit.
+- Don't run the full test suite for doc-only changes.
+- Keep tool output short: filter logs and test runs to failures and summaries.
+- Don't start subagents unless asked.
+- Keep replies short: results, problems found, and any decision needed. No restating the plan.
+
 ## Run and test
 
 ```sh

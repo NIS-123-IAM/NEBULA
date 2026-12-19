@@ -32,6 +32,53 @@ static func button(text: String, action: Callable, width: float = 200.0) -> Butt
 	return made
 
 
+## The languages on offer: the code sent to the server and the name shown. Hinglish
+## is Hindi in English letters, so Godot's Hindi locale stands for it.
+const LANGUAGES := [["en", "English"], ["hi", "Hinglish"]]
+
+
+## Speak this language: Godot then shows every label in it by itself (a label with
+## no Hinglish yet stays English).
+static func use_language(code: String) -> void:
+	if TranslationServer.get_translation_object("hi") == null:
+		var hinglish := Translation.new()
+		hinglish.locale = "hi"
+		for english in LabelsHi.MESSAGES:
+			hinglish.add_message(english, LabelsHi.MESSAGES[english])
+		TranslationServer.add_translation(hinglish)
+	TranslationServer.set_locale(code)
+
+
+## A text of several lines in the player's language, line by line: fixed lines are
+## translated, and details (a path, a server's own words) stay as they are.
+static func say(text: String) -> String:
+	var lines := Array(text.split("\n")).map(func(line: String) -> String:
+		return String(TranslationServer.translate(line)) if line != "" else "")
+	return "\n".join(lines)
+
+
+## A label about one person: Hindi verbs follow their gender, so it may have a
+## second version for a woman (the same key game/language.py uses).
+static func about(text: String, female: bool) -> String:
+	var key := text + " (female speaker)"
+	var said := String(TranslationServer.translate(key))
+	return said if female and said != key else String(TranslationServer.translate(text))
+
+
+static func language_name(code: String) -> String:
+	for entry in LANGUAGES:
+		if entry[0] == code:
+			return entry[1]
+	return LANGUAGES[0][1]
+
+
+static func next_language(code: String) -> String:
+	for i in LANGUAGES.size():
+		if LANGUAGES[i][0] == code:
+			return LANGUAGES[(i + 1) % LANGUAGES.size()][0]
+	return LANGUAGES[0][0]
+
+
 static func label(text: String, size: int, color: Color = Color.WHITE, width: float = 0.0) -> Label:
 	var made := Label.new()
 	made.text = text

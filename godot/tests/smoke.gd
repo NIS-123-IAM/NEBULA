@@ -10,7 +10,7 @@ extends SceneTree
 ## Scenarios: load, walk, refused, ridge, unlock, dialogue, newgame, offline,
 ## atmosphere, portraits, glance, labels, story, launcher, reuse, launchfail,
 ## title, ending, notebook, expressions, opening, buildpaths, aiwait, showinput,
-## hudbuttons, updates.
+## hudbuttons, updates, language.
 
 const TIMEOUT_SECONDS := 40.0
 
@@ -65,6 +65,9 @@ func _physics_process(delta: float) -> bool:
 		return false
 	if scenario == "title":
 		_title()
+		return false
+	if scenario == "language" and _step < 2:
+		_language()
 		return false
 	if scenario == "updates":
 		_updates()
@@ -1170,3 +1173,68 @@ func _updates() -> void:
 				_fail("turning the check off was not saved")
 				return
 			_pass()
+
+
+## The language button on the title and in the pause menu: the server answers in
+## the chosen language, Godot shows its labels in it, and the choice is saved.
+func _language() -> void:
+	var title = _main.title
+	match _step:
+		0:
+			if not title.is_showing() or _step_time < 0.3:
+				return
+			if title.language_text() != "Language: English":
+				_fail("the language button reads '%s'" % title.language_text())
+				return
+			title.press("Language: English")
+			TranslationServer.get_translation_object("hi").add_message("Settings", "Settings (hi)")
+			_next()
+		1:
+			if _step_time < 0.6:
+				return
+			var config := ConfigFile.new()
+			config.load(str(_args["settings-file"]))
+			if config.get_value("interface", "language", "en") != "hi":
+				_fail("the language was not saved")
+			elif str(_main.state["objective"]) != str(_args["hinglish"]):
+				_fail("the server still answers '%s'" % _main.state["objective"])
+			elif not "Hinglish" in title.language_text():
+				_fail("the button still reads '%s'" % title.language_text())
+			elif title._settings_button.atr(title._settings_button.text) != "Settings (hi)":
+				_fail("the labels did not change")
+			elif not _thinking_follows_the_speaker():
+				_fail("'thinking' does not follow the speaker's gender")
+			else:
+				title.press("New Game")
+				_next()
+		2:
+			if _step_time < 0.5:
+				return
+			_main.hud.set_paused(true)
+			_next()
+		3:
+			if _step_time < 0.3:
+				return
+			_press(_main.hud.find_button(_main.hud.language_text()))
+			_next()
+		4:
+			if _step_time < 0.6:
+				return
+			if str(_main.state["objective"]) != str(_args["english"]) or _main.hud.language_text() != "Language: English":
+				_fail("the pause menu did not switch back to English")
+				return
+			if _main._story != str(_args["english"]) + "\n" + str(_args["opening"]):
+				_fail("the Story button still has the old language")
+				return
+			_pass()
+
+
+func _thinking_follows_the_speaker() -> bool:
+	var hinglish := TranslationServer.get_translation_object("hi")
+	hinglish.add_message("thinking", "soch raha hai")
+	hinglish.add_message("thinking (female speaker)", "soch rahi hai")
+	for person in _main.state["characters"]:
+		var wanted := "soch rahi hai" if person["gender"] == "female" else "soch raha hai"
+		if Ui.about("thinking", _main._is_woman(person["id"])) != wanted:
+			return false
+	return true
