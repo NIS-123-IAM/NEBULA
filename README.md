@@ -34,8 +34,12 @@ discover clues without selecting a predefined mission path.
 - `game/credits.py` holds the credits shown on the ending screen.
 - `game/ai/runtime.py` starts and checks the local AI a playtest build requires
   (`server.py --require-ai`).
+- `game/version.py` holds the game's version, the only place it is set.
 - `tools/build_b1.py` builds the Windows playtest zip and installer
   (`installer/nebula.iss`, `tools/HOW-TO-PLAY.txt`); `licenses/` holds the licenses it ships.
+- `tools/build_update.py` builds an update installer that ships only what changed
+  (`installer/nebula-update.iss`); `tools/check_update.py` tests one end to end on a PC.
+- `game/updates.py` checks GitHub for a newer release, for the notice on the title screen.
 - `godot/` is the Godot 4 project for the walkable 2D screen. It is presentation only:
   it draws what the Python server sends and sends what the player does. Its storm-night
   art is drawn in code (shapes, gradients, shaders) with CC0 sounds; see `godot/ASSETS.md`.
@@ -43,7 +47,7 @@ discover clues without selecting a predefined mission path.
   (`game/portraits.py`, rules in NEBULA-story.md); the files are listed in `godot/ASSETS.md`.
   It has a title screen, a notebook, an ending screen with credits, and settings
   (brightness, volume, "reduce flashing", touch controls, the Python path) on the title
-  screen and in the pause menu; the Story button rereads the objective and opening.
+  screen and in the pause menu, plus "check for updates" on the title screen; the Story button rereads the objective and opening.
 
 ## Run
 
@@ -76,7 +80,7 @@ observatory.
 A friend gets one zip (or one installer), with nothing else to install:
 
 ```sh
-python tools/build_b1.py          # dist/NEBULA/, dist/NEBULA-b1-windows.zip, dist/NEBULA-Setup.exe
+python tools/build_b1.py          # dist/NEBULA/, dist/NEBULA-<version>-windows.zip, dist/NEBULA-Setup.exe
 ```
 
 It needs Godot 4.8 with its export templates (pass `--godot PATH` for the console
@@ -88,16 +92,20 @@ assembles:
 
 ```
 NEBULA/
-  NEBULA.exe          the exported Godot game
+  NEBULA.exe          the Godot engine (the same file in every release)
+  NEBULA.pck          the game itself, beside the exe
   app/                server.py, main.py, game/, config/
   runtime/python/     embeddable Python (its ._pth file adds ..\..\app)
   runtime/ollama/     standalone Ollama
   licenses/           Llama 3.2 license and NOTICE, Ollama, Python, Godot
   HOW-TO-PLAY.txt     for players: system needs, first launch, controls, feedback
+  version.json        the version, and every file's SHA-256 and size
 ```
 
 `build-cache/` and `dist/` are git-ignored: no zip, runtime or model is committed.
-Fill in the feedback line in `tools/HOW-TO-PLAY.txt` before sending a build.
+The feedback link is in `tools/HOW-TO-PLAY.txt`. Each build is also kept in
+`build-cache/releases/<version>/` (the zip, the installer and `manifest.json`, a copy of
+`version.json`), so later updates can be built against exactly what players have.
 
 **In a build the local AI is required.** `NEBULA.exe` always starts its own server,
 with the bundled Python, `--save-path %APPDATA%\NEBULA\saves\game_state.json` and
@@ -118,6 +126,39 @@ installer (`installer/nebula.iss`) installs per user without admin rights into
 shortcut, shows the licenses, and registers an uninstaller that removes the game files
 and asks separately before deleting the save and settings and the downloaded AI model.
 The build is not signed, so Windows SmartScreen may warn ("More info", then "Run anyway").
+
+### Updates for players who already have a build
+
+The version is set only in `game/version.py`; the title screen shows it. To release:
+
+```sh
+python tools/build_b1.py                          # the full build, kept in build-cache/releases/<version>/
+python tools/build_update.py --from 0.1.0-b1      # dist/NEBULA-Update-0.1.0-b1-to-<version>.exe
+python tools/check_update.py --from 0.1.0-b1      # optional: install, play, update, play on, then undo it all
+```
+
+`build_update.py` compares the two releases' manifests and ships only the files that
+changed (plus `version.json`), and removes files that are gone. The update installer
+(`installer/nebula-update.iss`) has the full installer's AppId, so it updates the same
+install and uninstall entry. It refuses unless the old release is the one installed.
+Saves, settings, the AI model and unchanged runtimes are never touched. b1 embedded the
+game in `NEBULA.exe`, so the update from b1 carries the exe once (about 34 MB in all);
+since then the game is `NEBULA.pck` (about 5 MB) and the exe stays byte-identical: keep
+`application/file_version` in `godot/export_presets.cfg` as it is, or every update
+ships the 100 MB engine again.
+
+`check_update.py` backs up `%APPDATA%\NEBULA`, installs the old release, plays through
+its server, runs the update, checks the install file by file against the new manifest,
+continues the old save in the updated game, uninstalls, and then puts the PC back as
+it was. It needs the old release, or nothing, to be installed.
+
+Releases go on GitHub (https://github.com/NIS-123-IAM/NEBULA/releases), tagged
+`v<version>` (for example `v0.2.0-b2`), with the full installer, the zip and the update
+installers as assets (each under GitHub's 2 GiB limit). The game reads the public
+release list once per run, in the background with a 3 s timeout, and shows "Version X
+is available." with a Download button on the title screen. The button opens only pages
+under that releases address; the game never downloads or installs anything itself, and
+offline it shows nothing. "Check for updates" in Settings turns it off.
 
 NEBULA is **Built with Llama**: Llama 3.2 is licensed under the Llama 3.2 Community
 License, Copyright © Meta Platforms, Inc. All Rights Reserved. The license, its notice

@@ -34,6 +34,8 @@ python main.py                      # play in the terminal (start Ollama first, 
 python server.py                    # or serve the Godot screen: then open godot/project.godot and press Play
 python -m unittest discover -v      # full test suite
 git diff --check                    # whitespace check after every change
+python tools/build_b1.py            # the Windows playtest build (version in game/version.py)
+python tools/build_update.py --from 0.1.0-b1   # an update installer with only what changed
 ```
 
 The model (default `llama3.2:3b`) is set in `config/ai.json`. Without Ollama the game falls back to deterministic commands.

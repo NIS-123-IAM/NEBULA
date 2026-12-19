@@ -14,9 +14,12 @@ signal brightness_changed(value: float)
 signal volume_changed(value: float)
 signal reduce_flashing_changed(enabled: bool)
 signal python_path_changed(path: String)
+signal update_check_changed(enabled: bool)
+signal download_pressed(url: String)
 
 var _root: Control
 var _title: Label
+var _version: Label
 var _menu: VBoxContainer
 var _continue: Button
 var _continue_note: Label
@@ -32,6 +35,11 @@ var _touch_toggle: CheckButton
 var _brightness: HSlider
 var _volume: HSlider
 var _flashing_toggle: CheckButton
+var _update_toggle: CheckButton
+var _update_row: HBoxContainer
+var _update_text: Label
+var _download: Button
+var _update_url := ""
 var _python: LineEdit
 var _python_row: HBoxContainer
 var _back: Button
@@ -47,6 +55,9 @@ func _ready() -> void:
 func show_title(data: Dictionary) -> void:
 	visible = true
 	_title.text = str(data.get("title", ""))
+	# The version comes from Python, like everything else the title shows.
+	var version := str(data.get("version", ""))
+	_version.text = "v" + version if version != "" else ""
 	var can_continue: bool = data.get("save_exists", false)
 	_continue.visible = can_continue
 	var place = data.get("place", null)
@@ -55,8 +66,9 @@ func show_title(data: Dictionary) -> void:
 	_confirm.visible = false
 	_settings.visible = false
 	_menu.visible = true
+	_update_row.visible = _update_url != ""
 	set_busy(false)
-	Ui.link_column([_continue, _new_game, _settings_button, _quit])
+	_link_menu()
 	(_continue if can_continue else _new_game).grab_focus()
 
 
@@ -74,6 +86,30 @@ func continue_shown() -> bool:
 	return _continue.visible
 
 
+func version_text() -> String:
+	return _version.text
+
+
+## A newer release, as the server found it. The link was checked by the server
+## and is only ever a GitHub releases page; nothing is downloaded here.
+func show_update(version: String, url: String) -> void:
+	_update_url = url
+	_update_text.text = "Version %s is available." % version
+	_update_row.visible = visible and _menu.visible
+	_link_menu()
+
+
+func hide_update() -> void:
+	_update_url = ""
+	_update_text.text = ""
+	_update_row.visible = false
+	_link_menu()
+
+
+func update_text() -> String:
+	return _update_text.text if _update_row.visible else ""
+
+
 func title_text() -> String:
 	return _title.text
 
@@ -82,6 +118,7 @@ func title_text() -> String:
 func ask_new_game(question: String) -> void:
 	_confirm_text.text = question
 	_menu.visible = false
+	_update_row.visible = false
 	_confirm.visible = true
 	_no.grab_focus()
 
@@ -97,6 +134,7 @@ func confirm_text() -> String:
 func close_confirm() -> void:
 	_confirm.visible = false
 	_menu.visible = true
+	_update_row.visible = _update_url != ""
 	_new_game.grab_focus()
 
 
@@ -123,7 +161,9 @@ func python_setting_shown() -> bool:
 	return _python_row.visible
 
 
-func set_settings(touch: bool, brightness: float, volume: float, reduce_flashing: bool, python: String) -> void:
+func set_settings(touch: bool, brightness: float, volume: float, reduce_flashing: bool, python: String,
+		check_updates: bool = true) -> void:
+	_update_toggle.set_pressed_no_signal(check_updates)
 	_touch_toggle.set_pressed_no_signal(touch)
 	_brightness.set_value_no_signal(brightness)
 	_volume.set_value_no_signal(volume)
@@ -133,7 +173,7 @@ func set_settings(touch: bool, brightness: float, volume: float, reduce_flashing
 
 ## Press a menu button as a click would. For the tests.
 func press(button_text: String) -> void:
-	for button in [_continue, _new_game, _settings_button, _quit, _yes, _no, _back]:
+	for button in [_continue, _new_game, _settings_button, _quit, _yes, _no, _back, _download]:
 		if button.text == button_text and button.is_visible_in_tree():
 			button.pressed.emit()
 			return
@@ -141,7 +181,7 @@ func press(button_text: String) -> void:
 
 ## Tap a menu button, as a finger would. For the tests.
 func tap(button_text: String) -> void:
-	for button in [_continue, _new_game, _settings_button, _quit, _yes, _no, _back]:
+	for button in [_continue, _new_game, _settings_button, _quit, _yes, _no, _back, _download]:
 		if button.text == button_text and button.is_visible_in_tree():
 			var touch := InputEventScreenTouch.new()
 			touch.pressed = true
@@ -162,6 +202,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _open_settings() -> void:
 	_menu.visible = false
+	_update_row.visible = false
 	_settings.visible = true
 	_back.grab_focus()
 
@@ -170,6 +211,7 @@ func _close_settings() -> void:
 	python_path_changed.emit(_python.text.strip_edges())
 	_settings.visible = false
 	_menu.visible = true
+	_update_row.visible = _update_url != ""
 	_settings_button.grab_focus()
 
 
@@ -194,6 +236,17 @@ func _build() -> void:
 	shade.stretch_mode = TextureRect.STRETCH_SCALE
 	_root.add_child(shade)
 
+	_version = Ui.label("", 14, Ui.NOTE_COLOR)
+	_version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_version.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_version.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_version.offset_left = -220.0
+	_version.offset_top = -36.0
+	_version.offset_right = -18.0
+	_version.offset_bottom = -12.0
+	_version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_root.add_child(_version)
+
 	var center := Ui.centered(_root)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 34)
@@ -215,6 +268,19 @@ func _build() -> void:
 	_new_game = _menu_button("New Game", func() -> void: new_game_pressed.emit())
 	_settings_button = _menu_button("Settings", _open_settings)
 	_quit = _menu_button("Quit", func() -> void: quit_pressed.emit())
+
+	# A newer release: its version and a button that opens its GitHub page.
+	_update_row = HBoxContainer.new()
+	_update_row.visible = false
+	_update_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_update_row.add_theme_constant_override("separation", 14)
+	column.add_child(_update_row)
+	_update_text = Ui.label("", 17, Color(1.0, 0.88, 0.5))
+	_update_row.add_child(_update_text)
+	_download = Ui.button("Download", func() -> void:
+		if _update_url != "":
+			download_pressed.emit(_update_url), 150)
+	_update_row.add_child(_download)
 
 	_confirm = Ui.panel(Color(0.06, 0.07, 0.11, 0.97), 24)
 	_confirm.visible = false
@@ -256,6 +322,11 @@ func _build() -> void:
 	_touch_toggle.text = "Show touch controls"
 	_touch_toggle.toggled.connect(func(on: bool) -> void: touch_setting_changed.emit(on))
 	box.add_child(_touch_toggle)
+	_update_toggle = CheckButton.new()
+	_update_toggle.text = "Check for updates"
+	_update_toggle.button_pressed = true
+	_update_toggle.toggled.connect(func(on: bool) -> void: update_check_changed.emit(on))
+	box.add_child(_update_toggle)
 	var python_row := HBoxContainer.new()
 	_python_row = python_row
 	box.add_child(python_row)
@@ -270,6 +341,14 @@ func _build() -> void:
 	_back = Ui.button("Back", _close_settings, 160)
 	_back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(_back)
+
+
+## Up and Down move through the menu, and to Download when a newer release is out.
+func _link_menu() -> void:
+	var buttons: Array = [_continue, _new_game, _settings_button, _quit]
+	if _update_url != "":
+		buttons.append(_download)
+	Ui.link_column(buttons)
 
 
 func _menu_button(text: String, action: Callable) -> Button:

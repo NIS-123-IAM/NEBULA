@@ -29,6 +29,7 @@ from game.bridge import DEFAULT_HOST, DEFAULT_PORT, BridgeServer, GameBridge, is
 from game.save_lock import SaveLock, SaveLockError
 from game.state import new_game_state
 from game.state_store import load_game
+from game.updates import UpdateCheck
 
 READY = "NEBULA-READY"
 ERROR = "NEBULA-ERROR"
@@ -135,7 +136,7 @@ def run(argv=None) -> None:
         else:
             state = new_game_state()
 
-        bridge = GameBridge(state, save_path, resumed=resumed)
+        bridge = GameBridge(state, save_path, resumed=resumed, updates=UpdateCheck())
         try:
             server = BridgeServer(args.host, args.port, bridge, verbose=args.verbose)
         except ValueError as exc:

@@ -26,6 +26,8 @@ from game.portraits import expression_for
 from game.session import NEW_GAME_WORDS, InputSession, SessionOutput
 from game.state_store import save_game
 from game.story import case_solved, open_connections, open_locations
+from game.updates import UpdateCheck
+from game.version import VERSION
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -55,9 +57,12 @@ class GameBridge:
         save_path: str | Path,
         ai_manager: AIManager | None = None,
         resumed: bool = False,
+        updates: UpdateCheck | None = None,
     ) -> None:
         self.save_path = Path(save_path)
         self.resumed = resumed
+        # The update check, or None where there is none (tests, a server started by hand).
+        self.update_check = updates
         self.session = InputSession(state, ai_manager)
 
     @property
@@ -129,16 +134,25 @@ class GameBridge:
         return {"server": SERVER_NAME, "ai": self.session.ai_manager is not None}
 
     def title(self) -> dict[str, Any]:
-        """What a title screen shows: the game's name and whether a save can be continued."""
+        """What a title screen shows: the game's name and version, and whether a save can be continued."""
         save_exists = self.save_path.exists()
         return {
             "title": GAME_TITLE,
+            "version": VERSION,
             "save_exists": save_exists,
             "place": LOCATIONS[self.state.player_location]["name"] if save_exists else None,
             "case_solved": case_solved(self.state),
             "ai": self.session.ai_manager is not None,
             "state": self.view(),
         }
+
+    def updates(self, check: Any) -> dict[str, Any]:
+        """Whether a newer release is out. The check starts only when the screen asks
+        (its setting is on), runs in the background, and never downloads anything."""
+        if check is not True or self.update_check is None:
+            return {"state": "off", "available": False}
+        self.update_check.start()
+        return self.update_check.status()
 
     def resume(self) -> dict[str, Any]:
         """Continue the saved game: where the search resumes, for the centred panel."""
@@ -406,6 +420,7 @@ class _Handler(BaseHTTPRequestHandler):
             ("POST", "/talk"): lambda: bridge.talk(body.get("character_id"), body.get("text")),
             ("POST", "/show"): lambda: bridge.show(body.get("character_id"), body.get("item_id")),
             ("POST", "/hint"): bridge.hint,
+            ("POST", "/updates"): lambda: bridge.updates(body.get("check")),
             ("POST", "/new-game"): bridge.ask_new_game,
             ("POST", "/new-game/answer"): lambda: bridge.answer_new_game(body.get("answer")),
         }

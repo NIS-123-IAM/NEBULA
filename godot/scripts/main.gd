@@ -14,10 +14,16 @@ const DEFAULT_VOLUME := 0.8
 const NOTE_COLOR := Color(0.75, 0.78, 0.85)
 const HINT_COLOR := Color(1.0, 0.88, 0.5)
 const ERROR_COLOR := Color(1.0, 0.6, 0.5)
+## The only pages the Download button may open.
+const RELEASES_PAGE := "https://github.com/NIS-123-IAM/NEBULA/releases"
+## How often to ask again while the server is still checking for a newer release (once a second).
+const UPDATE_POLLS := 15
 
 ## The last state the server sent.
 var state: Dictionary = {}
 var client: BridgeClient
+## A second line to the server for the update check alone, so it never holds up play.
+var update_client: BridgeClient
 var world: World
 var player: Player
 var hud: Hud
@@ -32,6 +38,8 @@ var notebook: NotebookScreen
 ## Counters read by the headless tests.
 var moves_sent := 0
 var refusals := 0
+## Pages the Download button opened. Headless runs record them without opening a browser.
+var opened_links: Array[String] = []
 
 var _pending: Dictionary = {}
 var _last_safe := Vector2.ZERO
@@ -44,6 +52,12 @@ var _story := ""
 var _title_data: Dictionary = {}
 var _title_camera: Camera2D
 var _title_time := 0.0
+## The update check setting, and this run's check.
+var _check_updates := true
+var _update_asked := false
+var _update_polls := 0
+## The settings file; the tests pass their own with "-- --settings-file=PATH".
+var settings_path := SETTINGS_PATH
 
 
 func _ready() -> void:
@@ -98,6 +112,8 @@ func _ready() -> void:
 	title.brightness_changed.connect(_set_brightness)
 	title.volume_changed.connect(_set_volume)
 	title.reduce_flashing_changed.connect(_set_reduce_flashing)
+	title.update_check_changed.connect(_set_update_check)
+	title.download_pressed.connect(open_download)
 	title.python_path_changed.connect(func(path: String) -> void:
 		if path != launcher.python_path:
 			launcher.save_python_path(path))
@@ -129,6 +145,9 @@ func _ready() -> void:
 	_title_camera.limit_right = int(limits.end.x)
 	_title_camera.limit_bottom = int(limits.end.y)
 	world.add_child(_title_camera)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--settings-file="):
+			settings_path = arg.trim_prefix("--settings-file=")
 	_load_settings()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--portraits="):
@@ -139,6 +158,11 @@ func _ready() -> void:
 	add_child(client)
 	client.replied.connect(_on_replied)
 	client.unreachable.connect(_on_unreachable)
+	update_client = BridgeClient.new()
+	update_client.name = "UpdateClient"
+	add_child(update_client)
+	# Offline, refused or odd replies just mean no notice: nothing else changes.
+	update_client.replied.connect(_on_update_reply)
 
 	loading = LoadingScreen.new()
 	loading.name = "Loading"
@@ -189,6 +213,7 @@ func boot() -> void:
 
 func _on_launched(url: String, ai: bool, _owned: bool) -> void:
 	client.base_url = url
+	update_client.base_url = url
 	loading.show_ai(ai)
 	show_title()
 
@@ -220,9 +245,10 @@ func _enter_title(data: Dictionary) -> void:
 	_title_camera.global_position = player.global_position
 	_title_camera.make_current()
 	title.set_settings(hud.touch_controls(), hud.settings()["brightness"], hud.settings()["volume"],
-		hud.settings()["reduce_flashing"], launcher.python_path)
+		hud.settings()["reduce_flashing"], launcher.python_path, _check_updates)
 	title.show_python_setting(launcher.build_dir == "")
 	title.show_title(data)
+	_ask_updates()
 
 
 func _leave_title() -> void:
@@ -592,16 +618,68 @@ func _add_action(action: String, keys: Array) -> void:
 
 func _load_settings() -> void:
 	var config := ConfigFile.new()
-	var found := config.load(SETTINGS_PATH) == OK
+	var found := config.load(settings_path) == OK
 	var touch: bool = config.get_value("controls", "touch", false) if found else DisplayServer.is_touchscreen_available()
 	var brightness := float(config.get_value("display", "brightness", DEFAULT_BRIGHTNESS))
 	var volume := float(config.get_value("audio", "volume", DEFAULT_VOLUME))
 	var reduce_flashing := bool(config.get_value("display", "reduce_flashing", false))
+	_check_updates = bool(config.get_value("updates", "check", true))
 	hud.set_touch_controls(touch)
 	hud.set_settings(brightness, volume, reduce_flashing)
 	atmosphere.set_brightness(brightness)
 	atmosphere.reduce_flashing = reduce_flashing
 	Atmosphere.set_volume(volume)
+
+
+# The update notice. Python checks GitHub; the screen only shows what it found.
+
+func _ask_updates() -> void:
+	if not _check_updates or _update_asked:
+		return
+	_update_asked = true
+	_update_polls = 0
+	update_client.post_json("/updates", {"check": true})
+
+
+func _on_update_reply(_path: String, ok: bool, _status: int, data: Dictionary) -> void:
+	if not ok or not _check_updates:
+		return
+	match str(data.get("state", "")):
+		"checking":
+			_update_polls += 1
+			if _update_polls < UPDATE_POLLS:
+				get_tree().create_timer(1.0).timeout.connect(func() -> void:
+					if _check_updates:
+						update_client.post_json("/updates", {"check": true}))
+		"done":
+			var url := str(data.get("url", ""))
+			if data.get("available", false) and is_releases_page(url):
+				title.show_update(str(data.get("version", "")), url)
+
+
+func _set_update_check(on: bool) -> void:
+	_check_updates = on
+	_save_setting("updates", "check", on)
+	if on:
+		_ask_updates()
+	else:
+		title.hide_update()
+
+
+## Open a newer release's page in the browser: only ever a GitHub releases page.
+func open_download(url: String) -> void:
+	if not is_releases_page(url):
+		return
+	opened_links.append(url)
+	if DisplayServer.get_name() != "headless":
+		OS.shell_open(url)
+
+
+static func is_releases_page(url: String) -> bool:
+	for bad in ["..", "%", "\\", "?", "#", "@", " "]:
+		if bad in url:
+			return false
+	return url == RELEASES_PAGE or url.begins_with(RELEASES_PAGE + "/")
 
 
 func _set_brightness(value: float) -> void:
@@ -629,6 +707,6 @@ func _save_touch_setting(enabled: bool) -> void:
 
 func _save_setting(section: String, key: String, value: Variant) -> void:
 	var config := ConfigFile.new()
-	config.load(SETTINGS_PATH)
+	config.load(settings_path)
 	config.set_value(section, key, value)
-	config.save(SETTINGS_PATH)
+	config.save(settings_path)
